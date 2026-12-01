@@ -26,6 +26,8 @@ import PowerSettingsNewIcon from '@mui/icons-material/PowerSettingsNew';
 import NotificationsIcon from '@mui/icons-material/Notifications';
 import ArrowDropDownIcon from '@mui/icons-material/ArrowDropDown';
 import LogoutIcon from '@mui/icons-material/Logout';
+import InstallMobileIcon from '@mui/icons-material/InstallMobile';
+import { useInstalar } from './InstalarApp.jsx';
 import { AvisosProvider, useAvisos } from '../context/AvisosContext.jsx';
 import { useSesion } from '../context/SesionContext.jsx';
 import { useUi } from '../context/UiContext.jsx';
@@ -63,6 +65,7 @@ function Estructura() {
   const { usuario, cerrar } = useSesion();
   const { notificar } = useUi();
   const { noLeidos, recordatorios, estadoCarga } = useAvisos();
+  const { puedeInstalar, instalar } = useInstalar();
 
   const [lateralAbierto, setLateralAbierto] = useState(false);
   const [menuUsuario, setMenuUsuario] = useState(null);
@@ -101,11 +104,15 @@ function Estructura() {
     { texto: 'Estado de cuenta', icono: <ReceiptLongIcon />, ruta: 'estadocuenta' },
     { texto: 'Aula virtual', icono: <SchoolIcon />, accion: noDisponible },
     { texto: 'Menú principal', icono: <AppsIcon />, accion: () => ir('/portal') },
+    ...(puedeInstalar
+      ? [{ texto: 'Instalar app', icono: <InstallMobileIcon />, accion: () => { setLateralAbierto(false); instalar(); } }]
+      : []),
     { texto: 'Salir', icono: <PowerSettingsNewIcon />, accion: salir }
   ];
 
   const contenidoLateral = (
-    <Box sx={{ height: '100%', bgcolor: COLORES.lateral, display: 'flex', flexDirection: 'column' }}>
+    <Box sx={{ height: '100%', bgcolor: COLORES.lateral, display: 'flex', flexDirection: 'column',
+               pt: 'env(safe-area-inset-top)', pb: 'env(safe-area-inset-bottom)' }}>
       <Box
         component="img"
         src="./assets/logo-unicah-barra.png"
@@ -144,12 +151,20 @@ function Estructura() {
     <Box sx={{ minHeight: '100%', bgcolor: COLORES.fondo }}>
       {/* ---------- Barra superior azul ---------- */}
       <AppBar position="fixed" elevation={4}
-              sx={{ width: { md: `calc(100% - ${ANCHO_LATERAL})` }, ml: { md: ANCHO_LATERAL } }}>
-        <Toolbar>
+              sx={{ width: { md: `calc(100% - ${ANCHO_LATERAL})` }, ml: { md: ANCHO_LATERAL }, pt: 'env(safe-area-inset-top)' }}>
+        <Toolbar sx={{ px: { xs: 1, sm: 2 } }}>
           {!esEscritorio && (
             <IconButton color="inherit" edge="start" aria-label="menu" onClick={() => setLateralAbierto(true)} sx={{ mr: 1 }}>
               <MenuIcon />
             </IconButton>
+          )}
+          {/* En celular: logo de la UNICAH que lleva al Inicio */}
+          {!esEscritorio && (
+            <Box component="button" type="button" onClick={() => navigate('/registro/main')} aria-label="Ir al inicio"
+                 sx={{ border: 0, p: 0, mr: 1.25, bgcolor: '#fff', borderRadius: '10px', width: 36, height: 36,
+                       display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', flexShrink: 0 }}>
+              <Box component="img" src="./icons/icon-192.png" alt="UNICAH" sx={{ width: 32, height: 32 }} />
+            </Box>
           )}
           <Typography variant="h6" component="h1" sx={{ flexGrow: 1, fontSize: '1.15rem', fontWeight: 500 }} noWrap>
             {titulo}
@@ -188,6 +203,11 @@ function Estructura() {
         <MenuItem onClick={() => { setMenuUsuario(null); navigate('/portal'); }}>
           <ListItemIcon><AppsIcon fontSize="small" /></ListItemIcon>Menú principal
         </MenuItem>
+        {puedeInstalar && (
+          <MenuItem onClick={() => { setMenuUsuario(null); instalar(); }}>
+            <ListItemIcon><InstallMobileIcon fontSize="small" /></ListItemIcon>Instalar app
+          </MenuItem>
+        )}
         <MenuItem onClick={salir}>
           <ListItemIcon><LogoutIcon fontSize="small" /></ListItemIcon>Salir
         </MenuItem>
@@ -211,13 +231,18 @@ function Estructura() {
       )}
 
       {/* ---------- Contenido de cada página ---------- */}
-      <Box component="main" sx={{ pl: { md: ANCHO_LATERAL }, pt: '64px', pb: { xs: '72px', md: 0 }, minHeight: '100vh' }}>
+      <Box component="main" sx={{
+        pl: { md: ANCHO_LATERAL },
+        pt: { xs: 'calc(56px + env(safe-area-inset-top))', sm: 'calc(64px + env(safe-area-inset-top))' },
+        pb: { xs: 'calc(64px + env(safe-area-inset-bottom))', md: 0 },
+        minHeight: '100vh'
+      }}>
         <Outlet />
       </Box>
 
       {/* ---------- Barra inferior en celular (como la app real) ---------- */}
       {!esEscritorio && (
-        <Paper elevation={3} sx={{ position: 'fixed', bottom: 0, left: 0, right: 0, zIndex: 1100 }}>
+        <Paper elevation={3} sx={{ position: 'fixed', bottom: 0, left: 0, right: 0, zIndex: 1100, pb: 'env(safe-area-inset-bottom)' }}>
           <BottomNavigation showLabels value={seccion} onChange={(_, v) => navigate(`/registro/${v}`)}>
             <BottomNavigationAction value="main" label="Inicio" icon={<HomeIcon />} />
             <BottomNavigationAction value="registro" label="Registro" icon={<AppRegistrationIcon />} />

@@ -6,8 +6,13 @@ import { CssBaseline, ThemeProvider } from '@mui/material';
 import theme from './theme.js';
 import { UiProvider } from './context/UiContext.jsx';
 import { SesionProvider } from './context/SesionContext.jsx';
+import { InstalarProvider } from './components/InstalarApp.jsx';
+import { iniciarPWA } from './lib/pwa.js';
 import App from './App.jsx';
 import './styles/global.css';
+
+// App instalable: service worker + captura del aviso de instalación
+iniciarPWA();
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
@@ -16,9 +21,11 @@ ReactDOM.createRoot(document.getElementById('root')).render(
       {/* HashRouter: rutas tipo #/registro/avisos (funciona en Netlify sin configurar el servidor) */}
       <HashRouter>
         <UiProvider>
-          <SesionProvider>
-            <App />
-          </SesionProvider>
+          <InstalarProvider>
+            <SesionProvider>
+              <App />
+            </SesionProvider>
+          </InstalarProvider>
         </UiProvider>
       </HashRouter>
     </ThemeProvider>

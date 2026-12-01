@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import TopBarPortal from '../components/TopBarPortal.jsx';
 import Icono from '../components/Iconos.jsx';
+import { BannerInstalar, BotonInstalar, useInstalar } from '../components/InstalarApp.jsx';
 import { useSesion } from '../context/SesionContext.jsx';
 import { useUi } from '../context/UiContext.jsx';
 
@@ -13,6 +14,7 @@ export default function Login() {
   const { iniciar } = useSesion();
   const { notificar } = useUi();
   const navigate = useNavigate();
+  const { puedeInstalar, instalar } = useInstalar();
 
   const [usuario, setUsuario] = useState('');
   const [password, setPassword] = useState('');
@@ -25,7 +27,8 @@ export default function Login() {
 
   useEffect(() => {
     document.title = 'UNICAH - Universidad Católica de Honduras';
-    refUsuario.current?.focus();
+    // Solo en computadora: en celular abrir el teclado de golpe tapa la pantalla
+    if (window.matchMedia('(min-width: 768px)').matches) refUsuario.current?.focus();
   }, []);
 
   const noDisponible = () => notificar('No disponible en el prototipo', 'info');
@@ -61,8 +64,9 @@ export default function Login() {
   return (
     <div className="pagina-portal">
       <TopBarPortal
-        onLogo={noDisponible}
+        onLogo={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
         opciones={[
+          ...(puedeInstalar ? [{ texto: 'Instalar app (pantalla de inicio)', accion: instalar }] : []),
           { texto: 'Regresar a UNICAH.EDU', accion: noDisponible },
           { texto: '¿Olvide mi contraseña?', accion: noDisponible }
         ]}
@@ -110,6 +114,11 @@ export default function Login() {
           <button type="button" className="loginc-recoverybtn" onClick={noDisponible}>
             ¿Olvide mi contraseña?
           </button>
+
+          {/* Instalar como app en el celular (con el logo de la UNICAH) */}
+          <div className="loginc-instalar">
+            <BotonInstalar />
+          </div>
         </div>
       </div>
 
@@ -117,6 +126,8 @@ export default function Login() {
         Universidad Católica de Honduras ® {new Date().getFullYear()}
         <small>Prototipo académico · Proyecto KOFE</small>
       </div>
+
+      <BannerInstalar />
     </div>
   );
 }

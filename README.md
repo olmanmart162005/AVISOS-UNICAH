@@ -38,6 +38,22 @@ _version-html-anterior/     Primera versión en HTML/JS puro (solo referencia)
    *Torneo de fútbol sala* → abrir la campana y ver "Mañana 15:00 – Torneo…".
    El *Taller de primeros auxilios* está lleno a propósito para ver "Cupo lleno".
 
+## Instalar en el celular (PWA)
+La app es instalable y se abre como una aplicación normal, con el escudo de la UNICAH como ícono.
+- **Android (Chrome/Edge):** botón **“Instalar app en tu celular”** en el login, el aviso inferior
+  **“Agrégala a tu pantalla de inicio”**, o la opción **Instalar app** del menú ☰ / avatar / menú lateral.
+- **iPhone (Safari):** las mismas opciones muestran los pasos: *Compartir → Agregar a pantalla de inicio*.
+- Para instalar desde un celular la app debe estar publicada con **HTTPS** (por ejemplo, en Netlify).
+  En la computadora funciona con `npm run build` + `npm run preview`.
+
+Archivos: `public/manifest.webmanifest`, `public/sw.js`, `public/icons/`, `src/lib/pwa.js`,
+`src/components/InstalarApp.jsx`.
+
+## Diseño mobile first
+Los estilos base son para celular y se amplían con `min-width` para tablet y computadora.
+En celular la app de Registro usa barra inferior, menú lateral deslizable y el logo en la barra
+superior para volver al Inicio; respeta el “notch” cuando está instalada.
+
 ## Publicar en Netlify
 `npm run build` genera la carpeta `dist/`. En Netlify se puede arrastrar `dist/`
 o conectar el repositorio (el archivo `netlify.toml` ya tiene la configuración).

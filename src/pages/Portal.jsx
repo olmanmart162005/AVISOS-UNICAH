@@ -6,6 +6,7 @@ import { useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import TopBarPortal from '../components/TopBarPortal.jsx';
 import Icono from '../components/Iconos.jsx';
+import { BannerInstalar, useInstalar } from '../components/InstalarApp.jsx';
 import { useSesion } from '../context/SesionContext.jsx';
 import { useUi } from '../context/UiContext.jsx';
 import { iniciales } from '../lib/utilidades.js';
@@ -27,6 +28,7 @@ export default function Portal() {
   const { usuario, cerrar } = useSesion();
   const { notificar } = useUi();
   const navigate = useNavigate();
+  const { puedeInstalar, instalar } = useInstalar();
 
   useEffect(() => { document.title = 'UNICAH - Universidad Católica de Honduras'; }, []);
 
@@ -40,6 +42,7 @@ export default function Portal() {
         onLogo={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
         opciones={[
           { texto: 'Registro Matrícula', accion: () => navigate('/redireccion') },
+          ...(puedeInstalar ? [{ texto: 'Instalar app (pantalla de inicio)', accion: instalar }] : []),
           { texto: 'Cerrar sesión', accion: salir }
         ]}
       />
@@ -83,6 +86,8 @@ export default function Portal() {
         Universidad Católica de Honduras ® {new Date().getFullYear()}
         <small>Prototipo académico · Proyecto KOFE</small>
       </div>
+
+      <BannerInstalar />
     </div>
   );
 }

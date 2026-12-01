@@ -27,7 +27,7 @@ export default function Redireccion() {
 
   return (
     <div className="pagina-portal">
-      <TopBarPortal nombre={usuario.nombre} />
+      <TopBarPortal nombre={usuario.nombre} onLogo={() => navigate('/portal')} />
 
       <div className="conregistroa">
         <div className="conregistroa-titulo">Registro Matrícula</div>
