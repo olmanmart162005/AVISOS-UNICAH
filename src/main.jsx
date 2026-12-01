@@ -1,0 +1,26 @@
+/* Punto de entrada de la aplicación React */
+import React from 'react';
+import ReactDOM from 'react-dom/client';
+import { HashRouter } from 'react-router-dom';
+import { CssBaseline, ThemeProvider } from '@mui/material';
+import theme from './theme.js';
+import { UiProvider } from './context/UiContext.jsx';
+import { SesionProvider } from './context/SesionContext.jsx';
+import App from './App.jsx';
+import './styles/global.css';
+
+ReactDOM.createRoot(document.getElementById('root')).render(
+  <React.StrictMode>
+    <ThemeProvider theme={theme}>
+      <CssBaseline />
+      {/* HashRouter: rutas tipo #/registro/avisos (funciona en Netlify sin configurar el servidor) */}
+      <HashRouter>
+        <UiProvider>
+          <SesionProvider>
+            <App />
+          </SesionProvider>
+        </UiProvider>
+      </HashRouter>
+    </ThemeProvider>
+  </React.StrictMode>
+);

@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<!--
+  Avisos UNICAH · Prototipo académico · Proyecto KOFE
+  Gestión de Proyectos Informáticos — Universidad Católica de Honduras
+
+  Módulo aparte que imita el flujo del portal estudiantil:
+  Login → Portal → Registro Matrícula → Redirección → App de Registro → Avisos
+  Los datos se guardan en Supabase (ver db/queries.sql).
+-->
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Avisos UNICAH — prototipo académico del Proyecto KOFE">
+  <meta name="theme-color" content="#0047BB">
+  <title>Avisos UNICAH</title>
+  <link rel="icon" href="assets/logo-unicah-mini.svg" type="image/svg+xml">
+
+  <!-- Fuente Roboto e íconos Material (los mismos que usa el portal) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/icon?family=Material+Icons|Material+Icons+Outlined">
+
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+
+  <!-- ================= INDICADOR DE CARGA ================= -->
+  <div id="loader" class="loader" hidden aria-live="polite">
+    <div class="loader-caja">
+      <div class="spinner"></div>
+      <span>Cargando…</span>
+    </div>
+  </div>
+
+  <!-- ================= MENSAJES EMERGENTES (TOAST) ================= -->
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+
+
+  <!-- =====================================================
+       PANTALLA 1 · LOGIN
+       ===================================================== -->
+  <section id="screen-login" class="screen screen-login" hidden>
+    <div class="login-card">
+      <img class="login-logo" src="assets/logo-unicah.png" alt="Universidad Católica de Honduras">
+      <h1 class="login-titulo">Portal Estudiantil</h1>
+      <p class="login-sub">Ingrese con su número de cuenta</p>
+
+      <form id="form-login" novalidate autocomplete="on">
+        <label class="campo">
+          <span>Número de cuenta</span>
+          <div class="campo-input">
+            <span class="material-icons" aria-hidden="true">badge</span>
+            <input id="login-cuenta" name="cuenta" type="text" inputmode="numeric"
+                   autocomplete="username" placeholder="Ej. 20260001" maxlength="20">
+          </div>
+        </label>
+
+        <label class="campo">
+          <span>Contraseña</span>
+          <div class="campo-input">
+            <span class="material-icons" aria-hidden="true">lock</span>
+            <input id="login-password" name="password" type="password"
+                   autocomplete="current-password" placeholder="Contraseña">
+            <button type="button" class="btn-ojo" data-action="toggle-password"
+                    aria-label="Mostrar contraseña" title="Mostrar / ocultar contraseña">
+              <span class="material-icons" aria-hidden="true">visibility</span>
+            </button>
+          </div>
+        </label>
+
+        <p id="login-error" class="login-error" role="alert" hidden></p>
+
+        <button id="btn-ingresar" type="submit" class="btn btn-primary btn-bloque">Ingresar</button>
+      </form>
+
+      <span class="etiqueta-prototipo">Prototipo académico · Proyecto KOFE</span>
+    </div>
+  </section>
+
+
+  <!-- =====================================================
+       PANTALLA 2 · PORTAL / MENÚ PRINCIPAL (simulado)
+       ===================================================== -->
+  <section id="screen-portal" class="screen screen-portal" hidden>
+    <header class="portal-topbar">
+      <img class="portal-logo" src="assets/logo-unicah-barra-transparente.png" alt="UNICAH">
+      <div class="portal-topbar-der">
+        <span id="portal-nombre" class="portal-nombre"></span>
+        <div class="dropdown-wrap">
+          <button class="portal-menu-btn" data-action="toggle-menu-portal" aria-label="Menú" aria-haspopup="true">
+            <span class="material-icons" aria-hidden="true">menu</span>
+          </button>
+          <div id="menu-portal" class="dropdown" hidden>
+            <a href="#/redireccion" class="dropdown-item">
+              <span class="material-icons" aria-hidden="true">app_registration</span> Registro Matrícula
+            </a>
+            <button class="dropdown-item" data-action="salir">
+              <span class="material-icons" aria-hidden="true">logout</span> Cerrar sesión
+            </button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <main class="portal-contenido">
+      <div class="portal-grid">
+        <button class="portal-card" data-action="no-disponible">
+          <span class="material-icons-outlined" aria-hidden="true">videocam</span>Aula Virtual
+        </button>
+        <button class="portal-card" data-action="no-disponible">
+          <span class="material-icons-outlined" aria-hidden="true">menu_book</span>Biblioteca Digital McGrawHill
+        </button>
+        <button class="portal-card" data-action="no-disponible">
+          <span class="material-icons-outlined" aria-hidden="true">menu_book</span>Biblioteca Hinari
+        </button>
+        <button class="portal-card" data-action="no-disponible">
+          <span class="material-icons-outlined" aria-hidden="true">auto_stories</span>Scopus
+        </button>
+        <button class="portal-card portal-card-verde" data-action="registro-matricula">
+          <span class="material-icons-outlined" aria-hidden="true">dashboard</span>Registro<br>Matrícula
+        </button>
+        <button class="portal-card" data-action="no-disponible">
+          <span class="material-icons-outlined" aria-hidden="true">diversity_1</span>Dignidad Humana
+        </button>
+        <button class="portal-card" data-action="no-disponible">
+          <span class="material-icons-outlined" aria-hidden="true">co_present</span>Servicios Académicos
+        </button>
+        <button class="portal-card" data-action="no-disponible">
+          <span class="material-icons-outlined" aria-hidden="true">school</span>Moodle 2024 (Nuevo)
+        </button>
+        <button class="portal-card" data-action="no-disponible">
+          <span class="material-icons-outlined" aria-hidden="true">school</span>Moodle ICB
+        </button>
+      </div>
+      <p class="portal-pie">Prototipo académico · Proyecto KOFE — solo “Registro Matrícula” está habilitado.</p>
+    </main>
+  </section>
+
+
+  <!-- =====================================================
+       PANTALLA 3 · REDIRECCIÓN (simulada)
+       ===================================================== -->
+  <section id="screen-redireccion" class="screen screen-redireccion" hidden>
+    <header class="portal-topbar">
+      <img class="portal-logo" src="assets/logo-unicah-barra-transparente.png" alt="UNICAH">
+    </header>
+    <main class="redir-contenido">
+      <div class="redir-card">
+        <h1>Registro Matrícula</h1>
+        <div class="spinner spinner-grande" aria-hidden="true"></div>
+        <p>Usted está siendo redirigido a Registro Matrícula, si no carga automáticamente
+           haga clic en el siguiente botón.</p>
+        <div class="redir-progreso"><div id="redir-barra"></div></div>
+        <button class="btn btn-primary" data-action="acceder-registro">Acceder</button>
+        <a class="link" href="#/portal">Regresar al Menú</a>
+      </div>
+    </main>
+  </section>
+
+
+  <!-- =====================================================
+       PANTALLA 4 · APP DE REGISTRO (simulada) + AVISOS
+       ===================================================== -->
+  <section id="screen-app" class="screen screen-app" hidden>
+
+    <!-- Menú lateral oscuro -->
+    <aside id="sidebar" class="sidebar">
+      <div class="sidebar-logo">
+        <img src="assets/logo-unicah-barra-transparente.png" alt="UNICAH">
+      </div>
+      <nav class="sidebar-nav" aria-label="Menú de la aplicación">
+        <a class="sidebar-link" data-vista="inicio" href="#/app/inicio">
+          <span class="material-icons" aria-hidden="true">home</span><span>Inicio</span>
+        </a>
+        <a class="sidebar-link" data-vista="registro" href="#/app/registro">
+          <span class="material-icons" aria-hidden="true">app_registration</span><span>Registro</span>
+          <span class="chip-gris">Matrícula</span>
+        </a>
+        <a class="sidebar-link" data-vista="avisos" href="#/app/avisos">
+          <span class="material-icons" aria-hidden="true">campaign</span><span>Avisos</span>
+          <span class="badge badge-noleidos" hidden></span>
+        </a>
+        <a class="sidebar-link" data-vista="inscripciones" href="#/app/inscripciones">
+          <span class="material-icons" aria-hidden="true">event_available</span><span>Mis inscripciones</span>
+        </a>
+        <a class="sidebar-link" data-vista="mensajes" href="#/app/mensajes">
+          <span class="material-icons" aria-hidden="true">forum</span><span>Mensajes</span>
+        </a>
+        <a class="sidebar-link" data-vista="estado" href="#/app/estado">
+          <span class="material-icons" aria-hidden="true">receipt_long</span><span>Estado de cuenta</span>
+        </a>
+        <a class="sidebar-link" href="#/portal">
+          <span class="material-icons" aria-hidden="true">apps</span><span>Menú principal</span>
+        </a>
+        <button class="sidebar-link" data-action="salir">
+          <span class="material-icons" aria-hidden="true">power_settings_new</span><span>Salir</span>
+        </button>
+      </nav>
+      <p class="sidebar-pie">Prototipo académico · KOFE</p>
+    </aside>
+    <div id="sidebar-overlay" class="sidebar-overlay" data-action="toggle-sidebar" hidden></div>
+
+    <!-- Contenido principal -->
+    <div class="app-main">
+      <header class="app-topbar">
+        <button class="icon-btn btn-hamburguesa" data-action="toggle-sidebar" aria-label="Abrir menú">
+          <span class="material-icons" aria-hidden="true">menu</span>
+        </button>
+        <h2 id="app-titulo" class="app-titulo">Inicio</h2>
+
+        <div class="app-topbar-der">
+          <!-- Campana de recordatorios -->
+          <div class="dropdown-wrap">
+            <button id="btn-campana" class="icon-btn" data-action="toggle-panel"
+                    aria-label="Recordatorios" aria-haspopup="true">
+              <span class="material-icons" aria-hidden="true">notifications</span>
+              <span id="campana-punto" class="punto-rojo" hidden></span>
+            </button>
+            <div id="panel-recordatorios" class="dropdown panel-recordatorios" hidden>
+              <div class="panel-header">
+                <span class="material-icons" aria-hidden="true">alarm</span>
+                <strong>Recordatorios</strong>
+                <small>Hoy y mañana</small>
+              </div>
+              <div id="panel-lista"></div>
+            </div>
+          </div>
+
+          <!-- Avatar con iniciales -->
+          <div class="dropdown-wrap">
+            <button class="avatar-btn" data-action="toggle-menu-usuario" aria-label="Menú de usuario" aria-haspopup="true">
+              <span id="avatar" class="avatar">--</span>
+              <span class="material-icons" aria-hidden="true">arrow_drop_down</span>
+            </button>
+            <div id="menu-usuario" class="dropdown" hidden>
+              <div class="dropdown-usuario">
+                <strong id="menu-usuario-nombre"></strong>
+                <small id="menu-usuario-cuenta"></small>
+              </div>
+              <a href="#/portal" class="dropdown-item">
+                <span class="material-icons" aria-hidden="true">apps</span> Menú principal
+              </a>
+              <button class="dropdown-item" data-action="salir">
+                <span class="material-icons" aria-hidden="true">logout</span> Salir
+              </button>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <!-- Aquí app.js dibuja cada vista (Inicio, Avisos, etc.) -->
+      <main id="app-content" class="app-content" tabindex="-1"></main>
+    </div>
+  </section>
+
+
+  <!-- ================= MODAL: DETALLE DEL AVISO ================= -->
+  <div id="modal" class="modal" hidden>
+    <div class="modal-dialogo" role="dialog" aria-modal="true" aria-labelledby="modal-titulo">
+      <button id="modal-cerrar" class="modal-cerrar icon-btn" data-action="cerrar-modal" aria-label="Cerrar">
+        <span class="material-icons" aria-hidden="true">close</span>
+      </button>
+      <div id="modal-cuerpo"></div>
+    </div>
+  </div>
+
+
+  <!-- ================= SCRIPTS ================= -->
+  <!-- Librería oficial supabase-js v2 -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="js/config.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

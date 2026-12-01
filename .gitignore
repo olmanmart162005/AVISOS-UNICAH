@@ -1,0 +1,12 @@
+node_modules
+dist
+.env
+.env.local
+*.log
+
+# Páginas guardadas del portal real (solo referencia local):
+# contienen datos personales y código de la universidad
+UNICAH.html
+UNICAH_files/
+UNICAH - Universidad Católica de Honduras.html
+UNICAH - Universidad Católica de Honduras_files/
