@@ -12,6 +12,33 @@ export function hoy() {
   return d;
 }
 
+/* Fecha y hora actual de Honduras como texto "2026-12-03T14:05:00"
+   (la misma referencia que usa la base de datos con ahora_hn()) */
+export function ahoraHN() {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Tegucigalpa', year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23'
+  }).formatToParts(new Date()).map((x) => [x.type, x.value]));
+  return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}:${p.second}`;
+}
+
+export const hoyIsoHN = () => ahoraHN().slice(0, 10);
+
+/* Una actividad finaliza cuando pasa su fecha + hora de fin
+   (sin hora de fin, al terminar el día). Igual que esta_finalizado() en SQL. */
+export function estaFinalizado(a, ahora = ahoraHN()) {
+  const fin = a.hora_fin ? String(a.hora_fin).slice(0, 8).padEnd(8, ':00') : '23:59:59';
+  return `${a.fecha}T${fin}` < ahora;
+}
+
+/* ¿Cuántos minutos faltan para que empiece? (null si no tiene hora) */
+export function minutosParaInicio(a, ahora = ahoraHN()) {
+  if (!a.hora) return null;
+  const inicio = new Date(`${a.fecha}T${String(a.hora).slice(0, 5)}:00`);
+  const actual = new Date(ahora);
+  return Math.round((inicio - actual) / 60000);
+}
+
 export function diasDesdeHoy(f) {
   return Math.round((parseFecha(f) - hoy()) / 86400000);
 }

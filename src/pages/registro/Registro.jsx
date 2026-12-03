@@ -20,7 +20,7 @@ export default function Registro() {
   const totalUV = ASIGNATURAS.reduce((t, a) => t + a.uv, 0);
   const datos = [
     ['Estudiante', usuario.nombre],
-    ['Número de cuenta', usuario.cuenta],
+    ['Número de cuenta', usuario.cuenta || '—'],
     ['Carrera', 'Ingeniería en Ciencias de la Computación'],
     ['Período', `III Período ${new Date().getFullYear()}`]
   ];

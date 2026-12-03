@@ -1,27 +1,41 @@
 /* =====================================================================
-   api.js — Todas las llamadas a Supabase
+   api.js — Todas las llamadas a Supabase (Auth, base de datos y Storage)
    Cada función devuelve datos o lanza un Error con un mensaje claro en
    español, listo para mostrarse al usuario.
+   Ninguna función envía el id del usuario: la base lo toma del token.
    ===================================================================== */
 import { supabase } from './supabase.js';
+import { comprimirImagen } from './imagenes.js';
 
 /* Traduce errores técnicos a mensajes entendibles */
 function traducirError(error) {
   const msg = (error && (error.message || String(error))) || 'Error desconocido';
-  if (/Failed to fetch|NetworkError|Load failed|ERR_INTERNET/i.test(msg)) {
-    return 'No se pudo conectar con el servidor. Revisa tu conexión a internet e intenta de nuevo.';
-  }
-  if (/Could not find the function|schema cache|does not exist/i.test(msg)) {
-    return 'La base de datos no está configurada. Ejecuta db/queries.sql en el SQL Editor de Supabase.';
-  }
-  if (/Invalid API key|No API key|apikey|JWT/i.test(msg)) {
-    return 'La clave de Supabase no es válida. Revisa src/config.js.';
-  }
-  if (/permission denied/i.test(msg)) {
-    return 'Permiso denegado por la base de datos. Vuelve a ejecutar db/queries.sql.';
-  }
-  return msg; // Mensajes propios de las funciones: "Cupo lleno", "Credenciales incorrectas"…
+  const reglas = [
+    [/Failed to fetch|NetworkError|Load failed|ERR_INTERNET/i,
+      'No se pudo conectar con el servidor. Revisa tu conexión a internet e intenta de nuevo.'],
+    [/Invalid login credentials/i, 'Correo o contraseña incorrectos.'],
+    [/Email not confirmed/i, 'Debes confirmar tu correo antes de ingresar. Revisa tu bandeja de entrada (y la carpeta de spam).'],
+    [/User already registered|already been registered/i, 'Ya existe una cuenta con ese correo.'],
+    [/Database error saving new user/i, 'No se pudo crear la cuenta: el número de cuenta ya está registrado o los datos no son válidos.'],
+    [/rate limit|over_email_send_rate_limit|For security purposes/i,
+      'Se hicieron demasiados intentos. Espera unos minutos e intenta de nuevo.'],
+    [/Password should be|weak password|password is known/i, 'La contraseña no cumple los requisitos de seguridad.'],
+    [/Unable to validate email|invalid format|Email address .* is invalid/i, 'El correo no es válido.'],
+    [/Signups not allowed/i, 'El registro de cuentas está desactivado en Supabase.'],
+    [/Could not find the function|schema cache|does not exist/i,
+      'La base de datos no está configurada. Ejecuta db/queries.sql en el SQL Editor de Supabase.'],
+    [/Invalid API key|No API key|apikey/i, 'La clave de Supabase no es válida. Revisa src/config.js.'],
+    [/JWT expired|invalid JWT|Auth session missing/i, 'Usuario no válido'],
+    [/Bucket not found/i, 'Falta configurar el almacenamiento. Vuelve a ejecutar db/queries.sql.'],
+    [/mime type|invalid_mime_type/i, 'Formato de imagen no permitido.'],
+    [/exceeded the maximum allowed size|Payload too large/i, 'La imagen es demasiado grande.'],
+    [/row-level security|permission denied/i, 'No tienes permiso para hacer esta acción.']
+  ];
+  const regla = reglas.find(([re]) => re.test(msg));
+  return regla ? regla[1] : msg; // Mensajes propios de la base: "Cupo lleno", "La actividad ya finalizó"…
 }
+
+const fallar = (e) => { throw new Error(traducirError(e)); };
 
 /* Llamada genérica a una función RPC */
 async function rpc(nombre, parametros) {
@@ -29,51 +43,149 @@ async function rpc(nombre, parametros) {
   try {
     respuesta = await supabase.rpc(nombre, parametros);
   } catch (e) {
-    throw new Error(traducirError(e));
+    fallar(e);
   }
-  if (respuesta.error) throw new Error(traducirError(respuesta.error));
+  if (respuesta.error) fallar(respuesta.error);
   return respuesta.data;
 }
 
-/* Login: devuelve { id, cuenta, nombre, rol } */
-export async function iniciarSesion(cuenta, password) {
-  const filas = await rpc('iniciar_sesion', { p_cuenta: cuenta, p_password: password });
-  if (!Array.isArray(filas) || filas.length === 0) throw new Error('Credenciales incorrectas');
-  return filas[0];
+/* ===================== AUTENTICACIÓN ===================== */
+
+export async function iniciarSesion(correo, password) {
+  const { data, error } = await supabase.auth.signInWithPassword({ email: correo.trim().toLowerCase(), password });
+  if (error) fallar(error);
+  return data.session;
 }
 
-/* Avisos con el estado del usuario (inscrito, leído, recordatorio) */
-export async function listarAvisos(usuarioId) {
-  return (await rpc('listar_avisos', { p_usuario_id: usuarioId })) || [];
+/* Crea la cuenta. Supabase envía el correo de confirmación con el
+   servidor SMTP configurado (Authentication → SMTP Settings).
+   Devuelve { requiereConfirmacion: true } si hay que confirmar el correo. */
+export async function registrarse({ correo, password, cuenta, nombre }) {
+  const { data, error } = await supabase.auth.signUp({
+    email: correo.trim().toLowerCase(),
+    password,
+    options: {
+      data: { cuenta: cuenta.trim(), nombre: nombre.trim().replace(/\s+/g, ' ') },
+      emailRedirectTo: `${window.location.origin}${window.location.pathname}`
+    }
+  });
+  if (error) fallar(error);
+  // Si el correo ya existe, Supabase responde "ok" pero sin identidades (para no revelar cuentas)
+  if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+    throw new Error('Ya existe una cuenta con ese correo.');
+  }
+  return { requiereConfirmacion: !data.session };
 }
 
-/* Categorías: lectura directa de la tabla (permitida por RLS) */
+export async function reenviarConfirmacion(correo) {
+  const { error } = await supabase.auth.resend({
+    type: 'signup',
+    email: correo.trim().toLowerCase(),
+    options: { emailRedirectTo: `${window.location.origin}${window.location.pathname}` }
+  });
+  if (error) fallar(error);
+}
+
+export async function cerrarSesion() {
+  await supabase.auth.signOut();
+}
+
+export const cuentaDisponible = (cuenta) => rpc('cuenta_disponible', { p_cuenta: cuenta.trim() });
+
+export async function miPerfil() {
+  const filas = await rpc('mi_perfil');
+  return Array.isArray(filas) && filas.length ? filas[0] : null;
+}
+
+export const actualizarPerfil = (nombre, fotoUrl) =>
+  rpc('actualizar_perfil', { p_nombre: nombre, p_foto_url: fotoUrl || null });
+
+/* Sube una imagen a un bucket y devuelve su URL pública */
+async function subirImagen(bucket, ruta, blob) {
+  const { error } = await supabase.storage.from(bucket).upload(ruta, blob, {
+    contentType: 'image/jpeg', upsert: true, cacheControl: '3600'
+  });
+  if (error) fallar(error);
+  return supabase.storage.from(bucket).getPublicUrl(ruta).data.publicUrl;
+}
+
+/* Foto de perfil: se recorta cuadrada (256 px) y se guarda en avatars/<id-usuario>/ */
+export async function subirFotoPerfil(usuarioId, archivoOBlob) {
+  const blob = await comprimirImagen(archivoOBlob, { maxLado: 256, recorteCuadrado: true });
+  // Nombre nuevo cada vez para que el navegador no muestre la foto vieja de la caché
+  return subirImagen('avatars', `${usuarioId}/foto-${Date.now()}.jpg`, blob);
+}
+
+/* Borra las fotos viejas del usuario (deja solo la actual) */
+export async function limpiarFotosViejas(usuarioId, urlActual) {
+  const { data } = await supabase.storage.from('avatars').list(usuarioId);
+  const viejas = (data || []).map((f) => `${usuarioId}/${f.name}`).filter((r) => !urlActual || !urlActual.endsWith(r));
+  if (viejas.length) await supabase.storage.from('avatars').remove(viejas);
+}
+
+/* ===================== AVISOS ===================== */
+
+export async function listarAvisos() {
+  return (await rpc('listar_avisos')) || [];
+}
+
 export async function listarCategorias() {
   let respuesta;
   try {
     respuesta = await supabase.from('categorias').select('id, nombre, color').order('nombre');
   } catch (e) {
-    throw new Error(traducirError(e));
+    fallar(e);
   }
-  if (respuesta.error) throw new Error(traducirError(respuesta.error));
+  if (respuesta.error) fallar(respuesta.error);
   return respuesta.data || [];
 }
 
-/* Inscripción con control de cupo (puede lanzar "Cupo lleno") */
-export const inscribirse = (usuarioId, avisoId) =>
-  rpc('inscribirse', { p_usuario_id: usuarioId, p_aviso_id: avisoId });
-
-export const cancelarInscripcion = (usuarioId, avisoId) =>
-  rpc('cancelar_inscripcion', { p_usuario_id: usuarioId, p_aviso_id: avisoId });
-
-export const marcarLeido = (usuarioId, avisoId) =>
-  rpc('marcar_leido', { p_usuario_id: usuarioId, p_aviso_id: avisoId });
-
+export const inscribirse = (avisoId) => rpc('inscribirse', { p_aviso_id: avisoId });
+export const cancelarInscripcion = (avisoId) => rpc('cancelar_inscripcion', { p_aviso_id: avisoId });
+export const marcarLeido = (avisoId) => rpc('marcar_leido', { p_aviso_id: avisoId });
 /* true = recordatorio activado, false = recordatorio quitado */
-export const alternarRecordatorio = (usuarioId, avisoId) =>
-  rpc('alternar_recordatorio', { p_usuario_id: usuarioId, p_aviso_id: avisoId });
+export const alternarRecordatorio = (avisoId) => rpc('alternar_recordatorio', { p_aviso_id: avisoId });
 
-/* Avisos de HOY y MAÑANA (inscrito o con recordatorio) */
-export async function misRecordatorios(usuarioId) {
-  return (await rpc('mis_recordatorios', { p_usuario_id: usuarioId })) || [];
+export async function misRecordatorios() {
+  return (await rpc('mis_recordatorios')) || [];
+}
+
+/* Escucha en tiempo real los cambios de la tabla avisos */
+export function escucharAvisos(alCambiar) {
+  const canal = supabase
+    .channel('avisos-cambios')
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'avisos' }, alCambiar)
+    .subscribe();
+  return () => { supabase.removeChannel(canal); };
+}
+
+/* ===================== ADMINISTRADOR ===================== */
+
+/* Crea (id null) o edita una actividad. Devuelve el id. */
+export const guardarAviso = (id, f) => rpc('guardar_aviso', {
+  p_id: id ?? null,
+  p_titulo: f.titulo.trim(),
+  p_descripcion: f.descripcion.trim(),
+  p_categoria_id: f.categoria_id ? Number(f.categoria_id) : null,
+  p_fecha: f.fecha,
+  p_hora: f.hora || null,
+  p_hora_fin: f.hora_fin || null,
+  p_lugar: f.lugar.trim() || null,
+  p_organizador: f.organizador.trim() || null,
+  p_imagen_url: f.imagen_url || null,
+  p_cupo: f.permite_inscripcion && f.cupo !== '' ? Number(f.cupo) : null,
+  p_permite_inscripcion: Boolean(f.permite_inscripcion)
+});
+
+export const cambiarEstadoAviso = (id, activo) => rpc('cambiar_estado_aviso', { p_id: id, p_activo: activo });
+export const eliminarAviso = (id) => rpc('eliminar_aviso', { p_id: id });
+export async function inscritosAviso(id) {
+  return (await rpc('inscritos_aviso', { p_id: id })) || [];
+}
+
+/* Imagen de una actividad: máx. 1200 px, en avisos/<año>/<aleatorio>.jpg */
+export async function subirImagenAviso(archivo) {
+  const blob = await comprimirImagen(archivo, { maxLado: 1200, calidad: 0.82 });
+  const ruta = `${new Date().getFullYear()}/${crypto.randomUUID()}.jpg`;
+  return subirImagen('avisos', ruta, blob);
 }

@@ -10,7 +10,6 @@ import ArrowForwardIcon from '@mui/icons-material/ArrowForward';
 import CampaignIcon from '@mui/icons-material/Campaign';
 import { useAvisos } from '../../context/AvisosContext.jsx';
 import { useUi } from '../../context/UiContext.jsx';
-import { diasDesdeHoy } from '../../lib/utilidades.js';
 import { AvisoCard, EstadoDatos, Vacio } from '../../components/AvisoPartes.jsx';
 
 export default function Inicio() {
@@ -18,8 +17,9 @@ export default function Inicio() {
   const { notificar } = useUi();
   const { avisos, noLeidos, abrirAviso } = useAvisos();
 
-  const proximos = avisos.filter((a) => diasDesdeHoy(a.fecha) >= 0).slice(0, 3);
-  const avisoBanner = avisos.find((a) => a.imagen_url);
+  // Solo actividades que no han finalizado
+  const proximos = avisos.filter((a) => !a.finalizado).slice(0, 3);
+  const avisoBanner = avisos.find((a) => a.imagen_url && !a.finalizado);
 
   return (
     <Box sx={{ maxWidth: '64rem', mx: 'auto', px: { xs: 2, sm: 4 }, pt: { xs: 3, sm: 5 }, pb: 4, textAlign: 'center' }}>

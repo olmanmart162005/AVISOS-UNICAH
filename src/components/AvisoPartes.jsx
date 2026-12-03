@@ -16,6 +16,7 @@ import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import NotificationsActiveIcon from '@mui/icons-material/NotificationsActive';
 import CloudOffIcon from '@mui/icons-material/CloudOff';
+import HistoryIcon from '@mui/icons-material/History';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import { useAvisos } from '../context/AvisosContext.jsx';
 import Icono from './Iconos.jsx';
@@ -93,13 +94,15 @@ export function AvisoCard({ aviso }) {
     <Card elevation={1} sx={{
       height: '100%', display: 'flex', flexDirection: 'column', textAlign: 'left',
       transition: 'transform .15s, box-shadow .15s',
-      borderBottom: aviso.leido ? 'none' : '3px solid #004CBE',
+      borderBottom: aviso.leido || aviso.finalizado ? 'none' : '3px solid #004CBE',
+      // Actividad finalizada: en gris
+      ...(aviso.finalizado && { bgcolor: '#FAFAFA', '& .imagen-aviso': { filter: 'grayscale(1)', opacity: 0.75 } }),
       '&:hover': { transform: 'translateY(-3px)', boxShadow: 6 }
     }}>
       <CardActionArea onClick={() => abrirAviso(aviso.id)}
                       sx={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'stretch', justifyContent: 'flex-start' }}
                       aria-label={`Ver aviso: ${aviso.titulo}`}>
-        <Box sx={{ position: 'relative' }}>
+        <Box sx={{ position: 'relative' }} className="imagen-aviso">
           {aviso.imagen_url ? (
             <CardMedia component="img" height="150" image={aviso.imagen_url} alt=""
                        sx={{ objectFit: 'cover', objectPosition: 'top' }} />
@@ -111,11 +114,16 @@ export function AvisoCard({ aviso }) {
               <Icono nombre={iconoCategoria(aviso.categoria)} sx={{ fontSize: 64 }} />
             </Box>
           )}
-          {!aviso.leido && (
+          {!aviso.leido && !aviso.finalizado && (
             <Chip label="Nuevo" color="error" size="small"
                   sx={{ position: 'absolute', top: 10, right: 10, fontWeight: 700 }} />
           )}
         </Box>
+        {aviso.finalizado && (
+          <Chip icon={<HistoryIcon />} label="Ya pasó · Finalizada" size="small"
+                sx={{ position: 'absolute', top: 10, left: 10, fontWeight: 700, bgcolor: 'rgba(33,33,33,.85)', color: '#fff',
+                      '& .MuiChip-icon': { color: '#fff' } }} />
+        )}
 
         <CardContent sx={{ display: 'flex', flexDirection: 'column', gap: 1.25, flex: 1, width: '100%' }}>
           <ChipCategoria aviso={aviso} />
@@ -129,7 +137,17 @@ export function AvisoCard({ aviso }) {
             {aviso.organizador && <Dato icono={<PersonIcon />}>{aviso.organizador}</Dato>}
           </Stack>
           <Box sx={{ mt: 'auto' }}>
-            <BarraCupo aviso={aviso} cupoLlenoForzado={cupoLleno.has(aviso.id)} />
+            {aviso.finalizado ? (
+              <Stack direction="row" spacing={1} alignItems="center"
+                     sx={{ bgcolor: '#EEEEEE', borderRadius: 1.5, px: 1.5, py: 1, color: 'text.secondary' }}>
+                <HistoryIcon fontSize="small" />
+                <Typography variant="body2">
+                  Actividad finalizada{aviso.permite_inscripcion ? ` · ${aviso.inscritos} participante(s)` : ''}
+                </Typography>
+              </Stack>
+            ) : (
+              <BarraCupo aviso={aviso} cupoLlenoForzado={cupoLleno.has(aviso.id)} />
+            )}
           </Box>
           {(aviso.inscrito || aviso.recordatorio) && (
             <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap>

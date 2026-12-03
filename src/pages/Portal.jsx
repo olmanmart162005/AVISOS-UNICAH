@@ -33,7 +33,7 @@ export default function Portal() {
   useEffect(() => { document.title = 'UNICAH - Universidad Católica de Honduras'; }, []);
 
   const noDisponible = () => notificar('No disponible en el prototipo', 'info');
-  const salir = () => { cerrar(); navigate('/login', { replace: true }); };
+  const salir = async () => { await cerrar(); navigate('/login', { replace: true }); };
 
   return (
     <div className="pagina-portal">
@@ -54,7 +54,11 @@ export default function Portal() {
             <p>Seleccione la aplicación a la que desea ingresar.</p>
           </div>
           <div className="maincontapp-barsup-perfil">
-            <span className="maincontapp-barsup-perfil-img">{iniciales(usuario.nombre)}</span>
+            <span className="maincontapp-barsup-perfil-img">
+              {usuario.foto_url
+                ? <img src={usuario.foto_url} alt="" style={{ width: '100%', height: '100%', borderRadius: '50%', objectFit: 'cover' }} />
+                : iniciales(usuario.nombre)}
+            </span>
             <span>
               <span className="maincontapp-barsup-perfil-bienve">Bienvenido(a)</span>
               <span className="maincontapp-barsup-perfil-nombre">{usuario.nombre}</span>

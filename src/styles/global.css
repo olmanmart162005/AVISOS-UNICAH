@@ -222,6 +222,15 @@ button, input { font-family: inherit; }
 }
 .loginc-recoverybtn:hover { text-decoration: underline; }
 .loginc-instalar { display: flex; justify-content: center; margin-top: 1.25rem; }
+.mensajesform.ok { color: #1E7E34; padding-top: 0.5rem; }
+.loginc-crear {
+  margin: 0.75rem 0 0;
+  text-align: center;
+  font-size: 14px;
+  color: var(--gris-texto);
+}
+.loginc-crear a { color: var(--azul); font-weight: bold; text-decoration: none; }
+.loginc-crear a:hover { text-decoration: underline; }
 .pie {
   padding: 2rem 1rem 1rem;
   text-align: center;

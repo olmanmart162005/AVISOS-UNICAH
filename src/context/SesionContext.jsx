@@ -1,40 +1,147 @@
 /* =====================================================================
-   SesionContext — Sesión del usuario
-   En localStorage se guarda SOLO { id, cuenta, nombre, rol }.
-   La contraseña nunca se guarda.
+   SesionContext — Sesión con Supabase Auth
+   · Supabase guarda y renueva el token (JWT); la contraseña nunca se guarda.
+   · "usuario" es el PERFIL (id, cuenta, nombre, correo, rol, foto_url),
+     leído de la base con mi_perfil() usando el token.
+   · Foto elegida al registrarse: si hay que confirmar el correo, todavía no
+     hay sesión para subirla; se guarda en este navegador y se sube sola en
+     el primer inicio de sesión.
    ===================================================================== */
-import { createContext, useCallback, useContext, useMemo, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import * as Api from '../lib/api.js';
+import { supabase } from '../lib/supabase.js';
+import { blobADataUrl, comprimirImagen, dataUrlABlob } from '../lib/imagenes.js';
 
-const CLAVE = 'avisos_unicah_sesion';
+const CLAVE_FOTO_PENDIENTE = 'avisos_unicah_foto_pendiente';
 const SesionContext = createContext(null);
 
-function leerSesion() {
-  try {
-    const s = JSON.parse(localStorage.getItem(CLAVE));
-    return s && s.id && s.nombre ? s : null;
-  } catch {
-    return null;
-  }
+async function guardarFotoPendiente(correo, archivo) {
+  const blob = await comprimirImagen(archivo, { maxLado: 256, recorteCuadrado: true });
+  localStorage.setItem(CLAVE_FOTO_PENDIENTE, JSON.stringify({
+    correo: correo.trim().toLowerCase(), foto: await blobADataUrl(blob)
+  }));
+}
+
+function leerFotoPendiente() {
+  try { return JSON.parse(localStorage.getItem(CLAVE_FOTO_PENDIENTE)); } catch { return null; }
 }
 
 export function SesionProvider({ children }) {
-  const [usuario, setUsuario] = useState(leerSesion);
+  const [usuario, setUsuario] = useState(null);
+  const [cargando, setCargando] = useState(true);   // mientras se revisa si hay sesión guardada
+  const [evento, setEvento] = useState(null);       // 'confirmado' tras volver del enlace del correo
+  const idActual = useRef(null);
 
-  const iniciar = useCallback(async (cuenta, password) => {
-    const u = await Api.iniciarSesion(cuenta, password);
-    const sesion = { id: u.id, cuenta: u.cuenta, nombre: u.nombre, rol: u.rol };
-    localStorage.setItem(CLAVE, JSON.stringify(sesion));
-    setUsuario(sesion);
-    return sesion;
+  /* Lee el perfil y, si quedó una foto pendiente del registro, la sube */
+  const cargarPerfil = useCallback(async () => {
+    let perfil = await Api.miPerfil();
+    if (!perfil) throw new Error('Usuario no válido');
+
+    const pendiente = leerFotoPendiente();
+    if (pendiente && pendiente.correo === perfil.correo.toLowerCase() && !perfil.foto_url) {
+      try {
+        const url = await Api.subirFotoPerfil(perfil.id, await dataUrlABlob(pendiente.foto));
+        await Api.actualizarPerfil(perfil.nombre, url);
+        perfil = { ...perfil, foto_url: url };
+      } catch (e) {
+        console.warn('No se pudo subir la foto pendiente:', e.message);
+      }
+      localStorage.removeItem(CLAVE_FOTO_PENDIENTE);
+    }
+    return perfil;
   }, []);
 
-  const cerrar = useCallback(() => {
-    localStorage.removeItem(CLAVE);
+  useEffect(() => {
+    let vigente = true;
+
+    // Al volver del enlace de confirmación: ?code=... en la URL
+    const traeCodigo = new URLSearchParams(window.location.search).has('code');
+    const errorEnlace = new URLSearchParams(window.location.search).get('error_description');
+
+    const aplicarSesion = async (session) => {
+      if (!session) {
+        idActual.current = null;
+        if (vigente) { setUsuario(null); setCargando(false); }
+        return;
+      }
+      // Mismo usuario (renovación de token, o el perfil ya se está cargando): no hacer nada
+      if (idActual.current === session.user.id) return;
+      idActual.current = session.user.id;
+      try {
+        const perfil = await cargarPerfil();
+        if (vigente) setUsuario(perfil);
+      } catch {
+        await supabase.auth.signOut();
+        if (vigente) setUsuario(null);
+      } finally {
+        if (vigente) setCargando(false);
+      }
+    };
+
+    supabase.auth.getSession().then(({ data }) => {
+      if (traeCodigo || errorEnlace) {
+        setEvento(errorEnlace ? 'enlace-invalido' : 'confirmado');
+        // Quita ?code=... de la barra de direcciones
+        window.history.replaceState(null, '', `${window.location.pathname}${window.location.hash || '#/login'}`);
+      }
+      aplicarSesion(data.session);
+    });
+
+    // setTimeout: Supabase recomienda no llamar a la API dentro del callback
+    const { data: sub } = supabase.auth.onAuthStateChange((_evento, session) => {
+      setTimeout(() => aplicarSesion(session), 0);
+    });
+
+    return () => { vigente = false; sub.subscription.unsubscribe(); };
+  }, [cargarPerfil]);
+
+  const iniciar = useCallback(async (correo, password) => {
+    const session = await Api.iniciarSesion(correo, password);
+    // Se marca antes de cargar para que onAuthStateChange no cargue el perfil dos veces
+    idActual.current = session.user.id;
+    try {
+      const perfil = await cargarPerfil();
+      setUsuario(perfil);
+      return perfil;
+    } catch (e) {
+      idActual.current = null;
+      await supabase.auth.signOut();
+      throw e;
+    }
+  }, [cargarPerfil]);
+
+  /* Registro con foto opcional */
+  const registrar = useCallback(async ({ foto, ...datos }) => {
+    if (foto) await guardarFotoPendiente(datos.correo, foto);
+    try {
+      return await Api.registrarse(datos);
+    } catch (e) {
+      if (foto) localStorage.removeItem(CLAVE_FOTO_PENDIENTE);
+      throw e;
+    }
+  }, []);
+
+  const cerrar = useCallback(async () => {
+    idActual.current = null;
     setUsuario(null);
+    await Api.cerrarSesion();
   }, []);
 
-  const valor = useMemo(() => ({ usuario, iniciar, cerrar }), [usuario, iniciar, cerrar]);
+  /* Cambiar nombre y/o foto desde "Mi perfil" */
+  const actualizarPerfil = useCallback(async ({ nombre, foto, quitarFoto }) => {
+    let fotoUrl = quitarFoto ? null : usuario.foto_url;
+    if (foto) fotoUrl = await Api.subirFotoPerfil(usuario.id, foto);
+    await Api.actualizarPerfil(nombre, fotoUrl);
+    Api.limpiarFotosViejas(usuario.id, fotoUrl).catch(() => {});
+    setUsuario((u) => ({ ...u, nombre: nombre.trim().replace(/\s+/g, ' '), foto_url: fotoUrl }));
+  }, [usuario]);
+
+  const valor = useMemo(() => ({
+    usuario, cargando, evento, limpiarEvento: () => setEvento(null),
+    esAdmin: usuario?.rol === 'Administrador',
+    iniciar, registrar, cerrar, actualizarPerfil
+  }), [usuario, cargando, evento, iniciar, registrar, cerrar, actualizarPerfil]);
+
   return <SesionContext.Provider value={valor}>{children}</SesionContext.Provider>;
 }
 

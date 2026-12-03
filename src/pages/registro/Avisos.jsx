@@ -1,6 +1,9 @@
 /* =====================================================================
    Avisos — Centro del módulo (todo desde Supabase)
-   Filtros: búsqueda por texto, categoría, fecha y "solo no leídos".
+   Filtros: estado (próximas / finalizadas / todas), búsqueda por texto,
+   categoría, fecha y "solo no leídos".
+   Las actividades cuya fecha ya pasó salen de "Próximas" y quedan en
+   "Finalizadas", marcadas como tales.
    ===================================================================== */
 import { useMemo, useState } from 'react';
 import {
@@ -14,7 +17,7 @@ import { useAvisos } from '../../context/AvisosContext.jsx';
 import { hoy, normalizar, parseFecha } from '../../lib/utilidades.js';
 import { AvisoCard, EncabezadoPagina, EstadoDatos, Vacio } from '../../components/AvisoPartes.jsx';
 
-const FILTROS_INICIALES = { texto: '', categoria: '', fecha: 'todas', noLeidos: false };
+const FILTROS_INICIALES = { estado: 'proximas', texto: '', categoria: '', fecha: 'todas', noLeidos: false };
 
 export default function Avisos() {
   const { avisos, categorias, refrescar } = useAvisos();
@@ -30,7 +33,9 @@ export default function Avisos() {
     const domingo = new Date(lunes);
     domingo.setDate(lunes.getDate() + 6);
 
-    return avisos.filter((a) => {
+    const filtrados = avisos.filter((a) => {
+      if (f.estado === 'proximas' && a.finalizado) return false;
+      if (f.estado === 'finalizadas' && !a.finalizado) return false;
       if (texto) {
         const campos = normalizar([a.titulo, a.descripcion, a.lugar, a.organizador, a.categoria].join(' '));
         if (!campos.includes(texto)) return false;
@@ -42,7 +47,18 @@ export default function Avisos() {
       if (f.fecha === 'mes' && (d.getMonth() !== h.getMonth() || d.getFullYear() !== h.getFullYear())) return false;
       return true;
     });
+    // Finalizadas: primero la más reciente. Todas: próximas arriba, finalizadas al final.
+    if (f.estado === 'finalizadas') return filtrados.sort((x, y) => y.fecha.localeCompare(x.fecha));
+    if (f.estado === 'todas') return filtrados.sort((x, y) => Number(x.finalizado) - Number(y.finalizado));
+    return filtrados;
   }, [avisos, f]);
+
+  const totalEstado = useMemo(() => ({
+    proximas: avisos.filter((a) => !a.finalizado).length,
+    finalizadas: avisos.filter((a) => a.finalizado).length,
+    todas: avisos.length
+  }), [avisos]);
+  const base = totalEstado[f.estado];
 
   return (
     <Box sx={{ maxWidth: '75rem', mx: 'auto', px: { xs: 2, sm: 3 }, py: { xs: 3, sm: 4 } }}>
@@ -53,6 +69,15 @@ export default function Avisos() {
       {/* ---------- Filtros ---------- */}
       <Paper elevation={1} sx={{ p: 2, mb: 2, borderRadius: 2.5 }}>
         <Grid container spacing={1.5} alignItems="center">
+          <Grid item xs={12}>
+            <ToggleButtonGroup size="small" exclusive color="primary" value={f.estado} fullWidth
+                               onChange={(_, v) => v && cambiar('estado', v)} aria-label="Estado de la actividad"
+                               sx={{ maxWidth: 520 }}>
+              <ToggleButton value="proximas">Próximas ({totalEstado.proximas})</ToggleButton>
+              <ToggleButton value="finalizadas">Finalizadas ({totalEstado.finalizadas})</ToggleButton>
+              <ToggleButton value="todas">Todas ({totalEstado.todas})</ToggleButton>
+            </ToggleButtonGroup>
+          </Grid>
           <Grid item xs={12} md={5}>
             <TextField
               fullWidth size="small" placeholder="Buscar por título, lugar u organizador…"
@@ -95,7 +120,7 @@ export default function Avisos() {
 
       <EstadoDatos>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-          {lista.length === avisos.length ? `${avisos.length} aviso(s)` : `Mostrando ${lista.length} de ${avisos.length} aviso(s)`}
+          {lista.length === base ? `${base} aviso(s)` : `Mostrando ${lista.length} de ${base} aviso(s)`}
         </Typography>
 
         {lista.length ? (

@@ -1,7 +1,10 @@
 /* =====================================================================
    Mis inscripciones — Actividades donde el usuario está inscrito
+   Separadas en "Próximas" y "Finalizadas" (las que ya pasaron).
    ===================================================================== */
 import { useState } from 'react';
+import { Chip, ToggleButton, ToggleButtonGroup } from '@mui/material';
+import HistoryIcon from '@mui/icons-material/History';
 import { useNavigate } from 'react-router-dom';
 import {
   Box, Button, Card, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, Stack, Typography
@@ -19,14 +22,25 @@ export default function MisInscripciones() {
   const navigate = useNavigate();
   const { avisos, abrirAviso, cancelarInscripcion } = useAvisos();
   const [porCancelar, setPorCancelar] = useState(null);
-  const lista = avisos.filter((a) => a.inscrito);
+  const [vista, setVista] = useState('proximas');
+  const inscritas = avisos.filter((a) => a.inscrito);
+  const proximas = inscritas.filter((a) => !a.finalizado);
+  const pasadas = inscritas.filter((a) => a.finalizado).sort((x, y) => y.fecha.localeCompare(x.fecha));
+  const lista = vista === 'proximas' ? proximas : pasadas;
 
   return (
     <Box sx={{ maxWidth: '60rem', mx: 'auto', px: { xs: 2, sm: 3 }, py: { xs: 3, sm: 4 } }}>
       <EncabezadoPagina titulo="Mis inscripciones" subtitulo="Actividades en las que estás inscrito" />
 
+      <ToggleButtonGroup size="small" exclusive color="primary" value={vista} onChange={(_, v) => v && setVista(v)} sx={{ mb: 2 }}>
+        <ToggleButton value="proximas">Próximas ({proximas.length})</ToggleButton>
+        <ToggleButton value="pasadas">Finalizadas ({pasadas.length})</ToggleButton>
+      </ToggleButtonGroup>
+
       <EstadoDatos>
-        {lista.length === 0 ? (
+        {lista.length === 0 && vista === 'pasadas' ? (
+          <Vacio icono="event_note" titulo="No tienes actividades finalizadas" />
+        ) : lista.length === 0 ? (
           <Vacio icono="event_note" titulo="Aún no tienes inscripciones"
                  texto="Explora los avisos e inscríbete en las actividades que te interesen.">
             <Button variant="contained" startIcon={<CampaignIcon />} onClick={() => navigate('/registro/avisos')}>
@@ -37,10 +51,12 @@ export default function MisInscripciones() {
           <Stack spacing={1.5}>
             {lista.map((a) => (
               <Card key={a.id} elevation={1}
-                    sx={{ p: 2, display: 'flex', gap: 2, alignItems: 'center', flexWrap: { xs: 'wrap', sm: 'nowrap' } }}>
+                    sx={{ p: 2, display: 'flex', gap: 2, alignItems: 'center', flexWrap: { xs: 'wrap', sm: 'nowrap' },
+                          ...(a.finalizado && { bgcolor: '#FAFAFA' }) }}>
                 {/* Bloque de fecha con el color de la categoría */}
                 <Box sx={{
-                  width: 68, height: 72, flexShrink: 0, borderRadius: 2, bgcolor: colorSeguro(a.color), color: '#fff',
+                  width: 68, height: 72, flexShrink: 0, borderRadius: 2, color: '#fff',
+                  bgcolor: a.finalizado ? '#9E9E9E' : colorSeguro(a.color),
                   display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center'
                 }}>
                   <Typography fontSize={26} fontWeight={700} lineHeight={1}>{parseFecha(a.fecha).getDate()}</Typography>
@@ -48,7 +64,10 @@ export default function MisInscripciones() {
                 </Box>
 
                 <Stack spacing={0.5} sx={{ flex: 1, minWidth: 0 }}>
-                  <ChipCategoria aviso={a} />
+                  <Stack direction="row" spacing={0.75}>
+                    <ChipCategoria aviso={a} />
+                    {a.finalizado && <Chip size="small" icon={<HistoryIcon />} label="Finalizada" />}
+                  </Stack>
                   <Typography fontWeight={700}>{a.titulo}</Typography>
                   <Stack direction="row" spacing={0.5} alignItems="center" color="text.secondary">
                     <ScheduleIcon sx={{ fontSize: 16 }} />
@@ -66,9 +85,11 @@ export default function MisInscripciones() {
                   <Button fullWidth variant="outlined" startIcon={<VisibilityIcon />} onClick={() => abrirAviso(a.id)}>
                     Detalle
                   </Button>
-                  <Button fullWidth variant="outlined" color="error" startIcon={<EventBusyIcon />} onClick={() => setPorCancelar(a)}>
-                    Cancelar
-                  </Button>
+                  {!a.finalizado && (
+                    <Button fullWidth variant="outlined" color="error" startIcon={<EventBusyIcon />} onClick={() => setPorCancelar(a)}>
+                      Cancelar
+                    </Button>
+                  )}
                 </Stack>
               </Card>
             ))}

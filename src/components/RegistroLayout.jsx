@@ -27,6 +27,10 @@ import NotificationsIcon from '@mui/icons-material/Notifications';
 import ArrowDropDownIcon from '@mui/icons-material/ArrowDropDown';
 import LogoutIcon from '@mui/icons-material/Logout';
 import InstallMobileIcon from '@mui/icons-material/InstallMobile';
+import AccountCircleIcon from '@mui/icons-material/AccountCircle';
+import AdminPanelSettingsIcon from '@mui/icons-material/AdminPanelSettings';
+import NotificationsActiveIcon from '@mui/icons-material/NotificationsActive';
+import { pedirPermiso, usePermisoNotificaciones } from '../lib/notificaciones.js';
 import { useInstalar } from './InstalarApp.jsx';
 import { AvisosProvider, useAvisos } from '../context/AvisosContext.jsx';
 import { useSesion } from '../context/SesionContext.jsx';
@@ -45,7 +49,9 @@ const TITULOS = {
   avisos: 'Avisos',
   inscripciones: 'Mis inscripciones',
   mensajes: 'Mensajes',
-  estadocuenta: 'Estado de cuenta'
+  estadocuenta: 'Estado de cuenta',
+  perfil: 'Mi perfil',
+  admin: 'Administrar'
 };
 
 export default function RegistroLayout() {
@@ -62,7 +68,8 @@ function Estructura() {
   const esEscritorio = useMediaQuery(theme.breakpoints.up('md'));
   const navigate = useNavigate();
   const location = useLocation();
-  const { usuario, cerrar } = useSesion();
+  const { usuario, cerrar, esAdmin } = useSesion();
+  const permisoNotif = usePermisoNotificaciones();
   const { notificar } = useUi();
   const { noLeidos, recordatorios, estadoCarga } = useAvisos();
   const { puedeInstalar, instalar } = useInstalar();
@@ -91,7 +98,12 @@ function Estructura() {
 
   const ir = (ruta) => { setLateralAbierto(false); navigate(ruta); };
   const noDisponible = () => { setLateralAbierto(false); notificar('No disponible en el prototipo', 'info'); };
-  const salir = () => { cerrar(); navigate('/login', { replace: true }); };
+  const salir = async () => { setMenuUsuario(null); await cerrar(); navigate('/login', { replace: true }); };
+  const activarNotificaciones = async () => {
+    setMenuUsuario(null);
+    const r = await pedirPermiso();
+    notificar(r === 'granted' ? 'Notificaciones activadas' : 'No se activaron las notificaciones', r === 'granted' ? 'success' : 'warning');
+  };
 
   /* Opciones del menú lateral (mismo orden que la app real + Avisos) */
   const opciones = [
@@ -99,6 +111,8 @@ function Estructura() {
     { texto: 'Registro', icono: <AppRegistrationIcon />, ruta: 'registro', chip: 'Matrícula' },
     { texto: 'Avisos', icono: <CampaignIcon />, ruta: 'avisos', contador: noLeidos },
     { texto: 'Mis inscripciones', icono: <EventAvailableIcon />, ruta: 'inscripciones' },
+    ...(esAdmin ? [{ texto: 'Administrar', icono: <AdminPanelSettingsIcon />, ruta: 'admin', chip: 'Admin' }] : []),
+    { texto: 'Mi perfil', icono: <AccountCircleIcon />, ruta: 'perfil' },
     { texto: 'Credential Hub', icono: <WorkspacePremiumRoundedIcon />, accion: noDisponible },
     { texto: 'Mensajes', icono: <ForumIcon />, ruta: 'mensajes' },
     { texto: 'Estado de cuenta', icono: <ReceiptLongIcon />, ruta: 'estadocuenta' },
@@ -183,7 +197,8 @@ function Estructura() {
 
           {/* Avatar con las iniciales */}
           <IconButton color="inherit" edge="end" aria-label="menú de usuario" onClick={(e) => setMenuUsuario(e.currentTarget)} sx={{ ml: 0.5 }}>
-            <Avatar sx={{ bgcolor: '#fff', color: 'primary.main', fontWeight: 700, width: 40, height: 40, fontSize: 16 }}>
+            <Avatar src={usuario.foto_url || undefined} alt={usuario.nombre}
+                    sx={{ bgcolor: '#fff', color: 'primary.main', fontWeight: 700, width: 40, height: 40, fontSize: 16 }}>
               {iniciales(usuario.nombre)}
             </Avatar>
             <ArrowDropDownIcon />
@@ -197,9 +212,24 @@ function Estructura() {
             transformOrigin={{ vertical: 'top', horizontal: 'right' }}>
         <Box sx={{ px: 2, py: 1 }}>
           <Typography fontWeight={700}>{usuario.nombre}</Typography>
-          <Typography variant="body2" color="text.secondary">Cuenta {usuario.cuenta} · {usuario.rol}</Typography>
+          <Typography variant="body2" color="text.secondary">
+            {usuario.cuenta ? `Cuenta ${usuario.cuenta} · ` : ''}{usuario.rol}
+          </Typography>
         </Box>
         <Divider />
+        <MenuItem onClick={() => { setMenuUsuario(null); navigate('/registro/perfil'); }}>
+          <ListItemIcon><AccountCircleIcon fontSize="small" /></ListItemIcon>Mi perfil
+        </MenuItem>
+        {esAdmin && (
+          <MenuItem onClick={() => { setMenuUsuario(null); navigate('/registro/admin'); }}>
+            <ListItemIcon><AdminPanelSettingsIcon fontSize="small" /></ListItemIcon>Administrar actividades
+          </MenuItem>
+        )}
+        {permisoNotif === 'default' && (
+          <MenuItem onClick={activarNotificaciones}>
+            <ListItemIcon><NotificationsActiveIcon fontSize="small" /></ListItemIcon>Activar notificaciones
+          </MenuItem>
+        )}
         <MenuItem onClick={() => { setMenuUsuario(null); navigate('/portal'); }}>
           <ListItemIcon><AppsIcon fontSize="small" /></ListItemIcon>Menú principal
         </MenuItem>

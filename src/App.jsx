@@ -1,10 +1,13 @@
 /* =====================================================================
    App.jsx — Rutas de la aplicación
    Flujo: #/login → #/portal → #/redireccion → #/registro/main → #/registro/avisos
+   Nuevas: #/registrarse · #/registro/perfil · #/registro/admin (solo administradores)
    ===================================================================== */
 import { Navigate, Route, Routes } from 'react-router-dom';
+import { CircularProgress, Stack, Typography } from '@mui/material';
 import { useSesion } from './context/SesionContext.jsx';
 import Login from './pages/Login.jsx';
+import Registrarse from './pages/Registrarse.jsx';
 import Portal from './pages/Portal.jsx';
 import Redireccion from './pages/Redireccion.jsx';
 import RegistroLayout from './components/RegistroLayout.jsx';
@@ -14,6 +17,8 @@ import Avisos from './pages/registro/Avisos.jsx';
 import MisInscripciones from './pages/registro/MisInscripciones.jsx';
 import Mensajes from './pages/registro/Mensajes.jsx';
 import EstadoCuenta from './pages/registro/EstadoCuenta.jsx';
+import Perfil from './pages/registro/Perfil.jsx';
+import Administrar from './pages/registro/Administrar.jsx';
 
 /* Protege las rutas: sin sesión → login */
 function ConSesion({ children }) {
@@ -21,12 +26,29 @@ function ConSesion({ children }) {
   return usuario ? children : <Navigate to="/login" replace />;
 }
 
+/* Solo administradores (la base de datos también lo verifica en cada acción) */
+function SoloAdmin({ children }) {
+  const { esAdmin } = useSesion();
+  return esAdmin ? children : <Navigate to="/registro/main" replace />;
+}
+
 export default function App() {
-  const { usuario } = useSesion();
+  const { usuario, cargando } = useSesion();
+
+  // Mientras se revisa la sesión guardada no se redirige (evita "parpadeo" al login)
+  if (cargando) {
+    return (
+      <Stack alignItems="center" justifyContent="center" spacing={2} sx={{ minHeight: '100vh', color: 'text.secondary' }}>
+        <CircularProgress />
+        <Typography>Cargando…</Typography>
+      </Stack>
+    );
+  }
+
   return (
     <Routes>
-      {/* Si ya hay sesión guardada, entra directo al portal */}
       <Route path="/login" element={usuario ? <Navigate to="/portal" replace /> : <Login />} />
+      <Route path="/registrarse" element={usuario ? <Navigate to="/portal" replace /> : <Registrarse />} />
       <Route path="/portal" element={<ConSesion><Portal /></ConSesion>} />
       <Route path="/redireccion" element={<ConSesion><Redireccion /></ConSesion>} />
 
@@ -38,6 +60,8 @@ export default function App() {
         <Route path="inscripciones" element={<MisInscripciones />} />
         <Route path="mensajes" element={<Mensajes />} />
         <Route path="estadocuenta" element={<EstadoCuenta />} />
+        <Route path="perfil" element={<Perfil />} />
+        <Route path="admin" element={<SoloAdmin><Administrar /></SoloAdmin>} />
         <Route path="*" element={<Navigate to="main" replace />} />
       </Route>
 

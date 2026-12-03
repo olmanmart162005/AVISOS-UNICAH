@@ -22,7 +22,7 @@ import NotificationsActiveIcon from '@mui/icons-material/NotificationsActive';
 import NotificationsOffIcon from '@mui/icons-material/NotificationsOff';
 import { useAvisos } from '../context/AvisosContext.jsx';
 import Icono from './Iconos.jsx';
-import { colorSeguro, diasDesdeHoy, estadoCupo, fmtFechaLarga, fmtHora, iconoCategoria } from '../lib/utilidades.js';
+import { colorSeguro, estadoCupo, fmtFechaLarga, fmtHora, iconoCategoria } from '../lib/utilidades.js';
 import { BarraCupo, ChipCategoria } from './AvisoPartes.jsx';
 
 function Detalle({ icono, etiqueta, valor }) {
@@ -47,19 +47,19 @@ export default function AvisoDialog() {
 
   const color = colorSeguro(a.color);
   const lleno = estadoCupo(a, cupoLleno.has(a.id)).tipo === 'lleno';
-  const finalizado = diasDesdeHoy(a.fecha) < 0;
+  const finalizado = a.finalizado;   // calculado con fecha + hora de fin (hora de Honduras)
 
   /* Botón de inscripción según el estado del aviso */
   let botonInscripcion = null;
   if (a.permite_inscripcion) {
-    if (a.inscrito) {
+    if (finalizado) {
+      botonInscripcion = <Button fullWidth variant="contained" disabled startIcon={<HistoryIcon />}>Actividad finalizada</Button>;
+    } else if (a.inscrito) {
       botonInscripcion = (
         <Button fullWidth variant="outlined" color="error" startIcon={<EventBusyIcon />} onClick={() => setConfirmar(true)}>
           Cancelar inscripción
         </Button>
       );
-    } else if (finalizado) {
-      botonInscripcion = <Button fullWidth variant="contained" disabled startIcon={<HistoryIcon />}>Actividad finalizada</Button>;
     } else if (lleno) {
       botonInscripcion = <Button fullWidth variant="contained" disabled startIcon={<BlockIcon />}>Cupo lleno</Button>;
     } else {
@@ -101,16 +101,24 @@ export default function AvisoDialog() {
 
             <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 1.5 }}>
               <Detalle icono={<EventIcon fontSize="small" />} etiqueta="Fecha" valor={fmtFechaLarga(a.fecha)} />
-              <Detalle icono={<ScheduleIcon fontSize="small" />} etiqueta="Hora" valor={fmtHora(a.hora)} />
+              <Detalle icono={<ScheduleIcon fontSize="small" />} etiqueta="Hora"
+                       valor={`${fmtHora(a.hora)}${a.hora_fin ? ` a ${fmtHora(a.hora_fin)}` : ''}`} />
               {a.lugar && <Detalle icono={<PlaceIcon fontSize="small" />} etiqueta="Lugar" valor={a.lugar} />}
               {a.organizador && <Detalle icono={<PersonIcon fontSize="small" />} etiqueta="Organiza" valor={a.organizador} />}
             </Box>
 
             <Typography color="text.secondary" sx={{ whiteSpace: 'pre-line' }}>{a.descripcion}</Typography>
 
-            <BarraCupo aviso={a} cupoLlenoForzado={cupoLleno.has(a.id)} />
+            {finalizado ? (
+              <Alert severity="info" icon={<HistoryIcon />}>
+                Esta actividad ya pasó y está finalizada.
+                {a.inscrito ? ' Estuviste inscrito.' : ''}
+              </Alert>
+            ) : (
+              <BarraCupo aviso={a} cupoLlenoForzado={cupoLleno.has(a.id)} />
+            )}
 
-            {a.inscrito && <Alert severity="success">Estás inscrito en esta actividad.</Alert>}
+            {a.inscrito && !finalizado && <Alert severity="success">Estás inscrito en esta actividad.</Alert>}
           </Stack>
         </DialogContent>
 
@@ -119,6 +127,7 @@ export default function AvisoDialog() {
           {botonInscripcion}
           <Button fullWidth variant="outlined"
                   startIcon={a.recordatorio ? <NotificationsOffIcon /> : <NotificationsActiveIcon />}
+                  disabled={finalizado && !a.recordatorio}
                   onClick={() => alternarRecordatorio(a.id)}>
             {a.recordatorio ? 'Quitar recordatorio' : 'Activar recordatorio'}
           </Button>

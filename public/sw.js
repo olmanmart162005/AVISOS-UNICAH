@@ -4,7 +4,7 @@
    · Las llamadas a Supabase NUNCA se guardan: los datos siempre son en vivo.
    Al cambiar este archivo, subir la VERSION para limpiar la caché vieja.
    ===================================================================== */
-const VERSION = 'avisos-unicah-v1';
+const VERSION = 'avisos-unicah-v2';
 const BASICOS = [
   './',
   './index.html',
@@ -57,5 +57,21 @@ self.addEventListener('fetch', (e) => {
       }
       return res;
     }))
+  );
+});
+
+/* Al tocar una notificación: abre (o enfoca) la app en la sección indicada */
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const ruta = (e.notification.data && e.notification.data.ruta) || '#/registro/avisos';
+  const destino = new URL(`./${ruta}`, self.registration.scope).href;
+  e.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((ventanas) => {
+      const abierta = ventanas.find((v) => v.url.startsWith(self.registration.scope));
+      if (abierta) {
+        return abierta.focus().then((v) => (v && 'navigate' in v ? v.navigate(destino) : v));
+      }
+      return self.clients.openWindow(destino);
+    })
   );
 });

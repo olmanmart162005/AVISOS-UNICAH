@@ -6,6 +6,7 @@ import { Box, List, ListItemButton, Popover, Stack, Typography } from '@mui/mate
 import AlarmIcon from '@mui/icons-material/Alarm';
 import NotificationsNoneIcon from '@mui/icons-material/NotificationsNone';
 import { useAvisos } from '../context/AvisosContext.jsx';
+import BotonNotificaciones from './BotonNotificaciones.jsx';
 import { colorSeguro, fmtHora } from '../lib/utilidades.js';
 
 export default function PanelRecordatorios({ anchorEl, open, onClose }) {
@@ -25,6 +26,11 @@ export default function PanelRecordatorios({ anchorEl, open, onClose }) {
         <Typography fontWeight={700}>Recordatorios</Typography>
         <Typography variant="body2" color="text.secondary" sx={{ ml: 'auto !important' }}>Hoy y mañana</Typography>
       </Stack>
+
+      {/* Si aún no activó las notificaciones del sistema, se ofrece aquí */}
+      <Box sx={{ px: 2, pt: 1.5, '&:empty': { display: 'none' } }}>
+        <BotonNotificaciones compacto />
+      </Box>
 
       {recordatorios.length === 0 ? (
         <Stack direction="row" spacing={1} alignItems="center" sx={{ p: 2, color: 'text.secondary' }}>
