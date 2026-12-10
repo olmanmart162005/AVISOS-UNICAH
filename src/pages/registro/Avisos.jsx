@@ -14,6 +14,7 @@ import SearchIcon from '@mui/icons-material/Search';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import FilterAltOffIcon from '@mui/icons-material/FilterAltOff';
 import { useAvisos } from '../../context/AvisosContext.jsx';
+import { useSesion } from '../../context/SesionContext.jsx';
 import { hoy, normalizar, parseFecha } from '../../lib/utilidades.js';
 import { AvisoCard, EncabezadoPagina, EstadoDatos, Vacio } from '../../components/AvisoPartes.jsx';
 
@@ -21,6 +22,9 @@ const FILTROS_INICIALES = { estado: 'proximas', texto: '', categoria: '', campus
 
 export default function Avisos() {
   const { avisos, categorias, campus, refrescar } = useAvisos();
+  const { usuario } = useSesion();
+  // Quien tiene campus ya recibe solo lo suyo: el filtro es para el personal general
+  const verFiltroCampus = !usuario?.campus_id;
   const [f, setF] = useState(FILTROS_INICIALES);
   const cambiar = (campo, valor) => setF((x) => ({ ...x, [campo]: valor }));
 
@@ -41,7 +45,8 @@ export default function Avisos() {
         if (!campos.includes(texto)) return false;
       }
       if (f.categoria && String(a.categoria_id) !== f.categoria) return false;
-      if (f.campus && String(a.campus_id) !== f.campus) return false;
+      // Los avisos para todos los campus (sin campus) aparecen en cualquier filtro
+      if (f.campus && a.campus_id != null && String(a.campus_id) !== f.campus) return false;
       if (f.noLeidos && a.leido) return false;
       const d = parseFecha(a.fecha);
       if (f.fecha === 'semana' && (d < lunes || d > domingo)) return false;
@@ -63,7 +68,10 @@ export default function Avisos() {
 
   return (
     <Box sx={{ maxWidth: '75rem', mx: 'auto', px: { xs: 2, sm: 3 }, py: { xs: 3, sm: 4 } }}>
-      <EncabezadoPagina titulo="Avisos" subtitulo="Actividades y comunicados de la universidad">
+      <EncabezadoPagina titulo="Avisos"
+                        subtitulo={usuario?.campus
+                          ? `Actividades del campus ${usuario.campus} y avisos generales`
+                          : 'Actividades y comunicados de la universidad'}>
         <Button variant="outlined" startIcon={<RefreshIcon />} onClick={refrescar}>Actualizar</Button>
       </EncabezadoPagina>
 
@@ -79,7 +87,7 @@ export default function Avisos() {
               <ToggleButton value="todas">Todas ({totalEstado.todas})</ToggleButton>
             </ToggleButtonGroup>
           </Grid>
-          <Grid item xs={12} md={4}>
+          <Grid item xs={12} md={verFiltroCampus ? 4 : 8}>
             <TextField
               fullWidth size="small" placeholder="Buscar por título, lugar u organizador…"
               value={f.texto} onChange={(e) => cambiar('texto', e.target.value)}
@@ -87,6 +95,7 @@ export default function Avisos() {
               InputProps={{ startAdornment: <InputAdornment position="start"><SearchIcon /></InputAdornment> }}
             />
           </Grid>
+          {verFiltroCampus && (
           <Grid item xs={12} sm={6} md={4}>
             <FormControl fullWidth size="small">
               <InputLabel id="lbl-campus">Campus</InputLabel>
@@ -99,6 +108,7 @@ export default function Avisos() {
               </Select>
             </FormControl>
           </Grid>
+          )}
           <Grid item xs={12} sm={6} md={4}>
             <FormControl fullWidth size="small">
               <InputLabel id="lbl-cat">Categoría</InputLabel>

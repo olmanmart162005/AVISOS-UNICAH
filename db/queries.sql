@@ -186,7 +186,7 @@ alter table public.perfiles add  constraint perfiles_nombre_formato
 
 alter table public.perfiles drop constraint if exists perfiles_rol_valido;
 alter table public.perfiles add  constraint perfiles_rol_valido
-  check (rol in ('Estudiante', 'Administrador'));
+  check (rol in ('Estudiante', 'Moderador', 'Administrador'));
 
 -- La foto solo puede venir del bucket "avatars" en la carpeta del propio usuario
 alter table public.perfiles drop constraint if exists perfiles_foto_valida;
@@ -784,7 +784,13 @@ end $$;
 --      Administrador:  admin@kofe.test   / Admin#2026
 --      Moderador:      moderador@kofe.test / Mod#2026  (se crea en la sección 20)
 --      Estudiantes:    olman@kofe.test, fabio@kofe.test, kenny@kofe.test,
---                      eduar@kofe.test   / Kofe#2026
+--                      eduar@kofe.test   / Kofe#2026  (campus Sagrado Corazón)
+--      Más estudiantes de otros campus en la sección 22 (también Kofe#2026)
+--      Admin y moderador de cada campus (sección 23):
+--                      admin.<campus>@kofe.test / Admin#2026
+--                      mod.<campus>@kofe.test   / Mod#2026
+--        <campus> = sagrado, sanjose, sps, siguatepeque, olanchito, ceiba,
+--                   santarosa, juticalpa, tabor, danli, trujillo, choluteca
 create or replace function public._crear_usuario_prueba(
   p_correo text, p_password text, p_cuenta text, p_nombre text, p_rol text)
 returns void
@@ -1509,10 +1515,8 @@ on conflict (nombre) do update set
 alter table public.avisos add column if not exists campus_id bigint references public.campus(id) on delete set null;
 create index if not exists idx_avisos_campus on public.avisos (campus_id);
 
--- Las actividades de prueba que ya existían son del campus de Tegucigalpa
-update public.avisos
-   set campus_id = (select id from public.campus where nombre = 'Sagrado Corazón de Jesús')
- where campus_id is null;
+-- (Sin campus = la actividad es para TODOS los campus. El campus de las
+--  actividades de prueba se asigna en la migración campus_estudiante.)
 
 -- 3. Lista de avisos con el campus
 drop function if exists public.listar_avisos();
@@ -1652,6 +1656,796 @@ revoke execute on function public.listar_avisos(),
 grant execute on function public.listar_avisos(),
   public.guardar_aviso(bigint, text, text, bigint, bigint, date, time, time, text, text, text, integer, boolean)
   to authenticated;
+
+
+-- =====================================================================
+-- 22. CAMPUS DEL ESTUDIANTE + DATOS DE PRUEBA POR CAMPUS  (= supabase/migrations/20261210000400_campus_estudiante.sql)
+-- =====================================================================
+-- CAMPUS DEL ESTUDIANTE
+--   · Cada perfil tiene su campus (se elige al crear la cuenta).
+--   · El estudiante solo ve las actividades de SU campus y las que son
+--     para "Todos los campus" (avisos.campus_id = null).
+--   · Administrador y Moderador ven todo.
+--   · Si un estudiante todavía no tiene campus, ve todo hasta elegirlo
+--     (la app se lo pide al entrar).
+--   · Datos de prueba: estudiantes y actividades en varios campus.
+-- =====================================================================
+
+-- 1. Campus del perfil
+alter table public.perfiles add column if not exists campus_id bigint references public.campus(id) on delete set null;
+create index if not exists idx_perfiles_campus on public.perfiles (campus_id);
+
+-- 2. Funciones de apoyo
+create or replace function public.mi_campus()
+returns bigint
+language sql stable security definer set search_path = public
+as $$
+  select p.campus_id from public.perfiles p where p.id = auth.uid();
+$$;
+
+-- ¿El usuario de la sesión puede ver una actividad de ese campus?
+create or replace function public._ve_campus(p_campus bigint)
+returns boolean
+language sql stable security definer set search_path = public
+as $$
+  select p_campus is null
+      or public.es_personal()
+      or public.mi_campus() is null
+      or p_campus = public.mi_campus();
+$$;
+
+-- 3. Al crear la cuenta se guarda el campus enviado en el registro
+create or replace function public._crear_perfil()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_cuenta text := nullif(btrim(new.raw_user_meta_data ->> 'cuenta'), '');
+  v_nombre text := nullif(regexp_replace(btrim(coalesce(new.raw_user_meta_data ->> 'nombre', '')), '\s+', ' ', 'g'), '');
+  v_campus bigint;
+begin
+  if v_cuenta is not null and exists (select 1 from public.perfiles p where p.cuenta = v_cuenta) then
+    raise exception 'El número de cuenta ya está registrado';
+  end if;
+
+  if v_nombre is null then
+    v_nombre := btrim(regexp_replace(split_part(new.email, '@', 1), '[^A-Za-z]+', ' ', 'g'));
+    if char_length(v_nombre) < 3 then v_nombre := 'Usuario'; end if;
+  end if;
+
+  -- Campus: solo si es un número de un campus existente (si no, queda vacío)
+  if coalesce(new.raw_user_meta_data ->> 'campus_id', '') ~ '^[0-9]{1,9}$' then
+    select k.id into v_campus from public.campus k
+     where k.id = (new.raw_user_meta_data ->> 'campus_id')::bigint and k.activo;
+  end if;
+
+  insert into public.perfiles (id, cuenta, nombre, correo, rol, campus_id)
+  values (new.id, v_cuenta, v_nombre, new.email, 'Estudiante', v_campus);
+  return new;
+end;
+$$;
+
+-- 4. Perfil con campus
+drop function if exists public.mi_perfil();
+create function public.mi_perfil()
+returns table (id uuid, cuenta text, nombre text, correo text, rol text, foto_url text, notif_correo boolean,
+               campus_id bigint, campus text, campus_ciudad text)
+language sql stable security definer set search_path = public
+as $$
+  select p.id, p.cuenta, p.nombre, p.correo, p.rol, p.foto_url, p.notif_correo,
+         p.campus_id, k.nombre, k.ciudad
+  from public.perfiles p
+  left join public.campus k on k.id = p.campus_id
+  where p.id = auth.uid();
+$$;
+
+-- El usuario elige o cambia su campus (Mi perfil / primer ingreso)
+create or replace function public.cambiar_mi_campus(p_campus_id bigint)
+returns void
+language plpgsql security definer set search_path = public
+as $$
+declare v uuid := public._usuario_actual();
+begin
+  if p_campus_id is null or not exists (select 1 from public.campus k where k.id = p_campus_id and k.activo) then
+    raise exception 'Campus no válido';
+  end if;
+  update public.perfiles set campus_id = p_campus_id where id = v;
+end;
+$$;
+
+-- 5. Lectura directa de la tabla (Realtime): también filtra por campus
+drop policy if exists "avisos_lectura" on public.avisos;
+create policy "avisos_lectura" on public.avisos
+  for select to authenticated
+  using ((activo = true and estado = 'aprobado' and public._ve_campus(campus_id)) or public.es_personal());
+
+-- 6. Lista de avisos: el estudiante ve su campus + "Todos los campus"
+create or replace function public.listar_avisos()
+returns table (
+  id bigint, titulo text, descripcion text, categoria_id bigint, categoria text, color text,
+  fecha date, hora time, hora_fin time, lugar text, organizador text, imagen_url text,
+  cupo integer, permite_inscripcion boolean, activo boolean, finalizado boolean,
+  inscritos integer, inscrito boolean, leido boolean, recordatorio boolean,
+  estado text, nota_moderacion text, moderado_en timestamptz,
+  campus_id bigint, campus text, campus_ciudad text, campus_direccion text, campus_telefono text
+)
+language sql stable security definer set search_path = public
+as $$
+  select
+    a.id, a.titulo, a.descripcion, a.categoria_id,
+    coalesce(c.nombre, 'General'), coalesce(c.color, '#0047BB'),
+    a.fecha, a.hora, a.hora_fin, a.lugar, a.organizador, a.imagen_url,
+    a.cupo, a.permite_inscripcion, a.activo,
+    public.esta_finalizado(a.fecha, a.hora_fin),
+    (select count(*)::int from public.inscripciones i where i.aviso_id = a.id),
+    exists (select 1 from public.inscripciones i where i.aviso_id = a.id and i.usuario_id = auth.uid()),
+    exists (select 1 from public.avisos_leidos l where l.aviso_id = a.id and l.usuario_id = auth.uid()),
+    exists (select 1 from public.recordatorios r where r.aviso_id = a.id and r.usuario_id = auth.uid()),
+    a.estado, a.nota_moderacion, a.moderado_en,
+    a.campus_id, k.nombre, k.ciudad, k.direccion, k.telefono
+  from public.avisos a
+  left join public.categorias c on c.id = a.categoria_id
+  left join public.campus k on k.id = a.campus_id
+  where auth.uid() is not null
+    and ((a.activo = true and a.estado = 'aprobado' and public._ve_campus(a.campus_id))
+         or public.es_personal())
+  order by a.fecha, a.hora nulls last, a.id;
+$$;
+
+-- 7. Inscribirse / recordatorios: solo en actividades de su campus
+create or replace function public.inscribirse(p_aviso_id bigint)
+returns json
+language plpgsql security definer set search_path = public
+as $$
+declare
+  v_usuario   uuid := public._usuario_actual();
+  v_aviso     public.avisos%rowtype;
+  v_inscritos integer;
+begin
+  select * into v_aviso from public.avisos a
+   where a.id = p_aviso_id and a.activo = true and a.estado = 'aprobado'
+     and public._ve_campus(a.campus_id)
+   for update;
+
+  if not found then raise exception 'Aviso no encontrado'; end if;
+  if not v_aviso.permite_inscripcion then raise exception 'Este aviso no permite inscripción'; end if;
+  if public.esta_finalizado(v_aviso.fecha, v_aviso.hora_fin) then raise exception 'La actividad ya finalizó'; end if;
+
+  select count(*) into v_inscritos from public.inscripciones i where i.aviso_id = p_aviso_id;
+
+  if exists (select 1 from public.inscripciones i
+              where i.usuario_id = v_usuario and i.aviso_id = p_aviso_id) then
+    return json_build_object('ok', true, 'inscritos', v_inscritos, 'mensaje', 'Ya estabas inscrito');
+  end if;
+
+  if v_aviso.cupo is not null and v_inscritos >= v_aviso.cupo then
+    raise exception 'Cupo lleno';
+  end if;
+
+  insert into public.inscripciones (usuario_id, aviso_id) values (v_usuario, p_aviso_id);
+  return json_build_object('ok', true, 'inscritos', v_inscritos + 1, 'mensaje', 'Inscripción realizada');
+end;
+$$;
+
+create or replace function public.alternar_recordatorio(p_aviso_id bigint)
+returns boolean
+language plpgsql security definer set search_path = public
+as $$
+declare
+  v_usuario uuid := public._usuario_actual();
+  v_aviso   public.avisos%rowtype;
+begin
+  delete from public.recordatorios r where r.usuario_id = v_usuario and r.aviso_id = p_aviso_id;
+  if found then return false; end if;
+
+  select * into v_aviso from public.avisos a
+   where a.id = p_aviso_id and a.activo and a.estado = 'aprobado'
+     and public._ve_campus(a.campus_id);
+  if not found then raise exception 'Aviso no encontrado'; end if;
+  if public.esta_finalizado(v_aviso.fecha, v_aviso.hora_fin) then
+    raise exception 'La actividad ya finalizó';
+  end if;
+
+  insert into public.recordatorios (usuario_id, aviso_id) values (v_usuario, p_aviso_id);
+  return true;
+end;
+$$;
+
+-- 8. Usuarios con su campus (pestaña "Usuarios y roles" del Administrador)
+drop function if exists public.listar_usuarios();
+create function public.listar_usuarios()
+returns table (id uuid, cuenta text, nombre text, correo text, rol text, foto_url text, creado_en timestamptz,
+               campus_id bigint, campus text, campus_ciudad text)
+language plpgsql stable security definer set search_path = public
+as $$
+begin
+  perform public._exigir_admin();
+  return query
+    select p.id, p.cuenta, p.nombre, p.correo, p.rol, p.foto_url, p.creado_en,
+           p.campus_id, k.nombre, k.ciudad
+    from public.perfiles p
+    left join public.campus k on k.id = p.campus_id
+    order by case p.rol when 'Administrador' then 0 when 'Moderador' then 1 else 2 end, p.nombre;
+end;
+$$;
+
+-- 9. Permisos
+revoke execute on function public.mi_campus(), public._ve_campus(bigint), public.mi_perfil(),
+  public.cambiar_mi_campus(bigint), public.listar_usuarios(), public.listar_avisos(),
+  public.inscribirse(bigint), public.alternar_recordatorio(bigint)
+  from public, anon;
+grant execute on function public.mi_campus(), public._ve_campus(bigint), public.mi_perfil(),
+  public.cambiar_mi_campus(bigint), public.listar_usuarios(), public.listar_avisos(),
+  public.inscribirse(bigint), public.alternar_recordatorio(bigint)
+  to authenticated;
+
+
+-- =====================================================================
+-- 10. DATOS DE PRUEBA POR CAMPUS
+--     Estudiantes nuevos (contraseña Kofe#2026), actividades en varios
+--     campus, avisos para todos los campus, pendientes y retiradas para
+--     probar la moderación, inscripciones y recordatorios.
+--     Fechas relativas a HOY (hora de Honduras).
+-- =====================================================================
+
+-- 10.1 Estudiantes de prueba en distintos campus
+select public._crear_usuario_prueba('ana@kofe.test',     'Kofe#2026', '20260101', 'Ana Hernández',        'Estudiante');
+select public._crear_usuario_prueba('luis@kofe.test',    'Kofe#2026', '20260102', 'Luis Castillo',        'Estudiante');
+select public._crear_usuario_prueba('maria@kofe.test',   'Kofe#2026', '20260201', 'María Fernanda López', 'Estudiante');
+select public._crear_usuario_prueba('jose@kofe.test',    'Kofe#2026', '20260301', 'José Antonio Mejía',   'Estudiante');
+select public._crear_usuario_prueba('daniela@kofe.test', 'Kofe#2026', '20260401', 'Daniela Pineda',       'Estudiante');
+select public._crear_usuario_prueba('carlos@kofe.test',  'Kofe#2026', '20260501', 'Carlos Zelaya',        'Estudiante');
+select public._crear_usuario_prueba('sofia@kofe.test',   'Kofe#2026', '20260601', 'Sofía Rivera',         'Estudiante');
+select public._crear_usuario_prueba('andrea@kofe.test',  'Kofe#2026', '20260701', 'Andrea Ordóñez',       'Estudiante');
+
+-- Campus de cada estudiante de prueba (admin y moderador quedan sin campus: ven todo)
+update public.perfiles p set campus_id = k.id
+from (values
+  ('olman@kofe.test',   'Sagrado Corazón de Jesús'),
+  ('fabio@kofe.test',   'Sagrado Corazón de Jesús'),
+  ('kenny@kofe.test',   'Sagrado Corazón de Jesús'),
+  ('eduar@kofe.test',   'Sagrado Corazón de Jesús'),
+  ('ana@kofe.test',     'San Pedro y San Pablo'),
+  ('luis@kofe.test',    'San Pedro y San Pablo'),
+  ('maria@kofe.test',   'San Isidro'),
+  ('jose@kofe.test',    'Dios Espíritu Santo'),
+  ('daniela@kofe.test', 'Jesús Sacramentado'),
+  ('carlos@kofe.test',  'Santiago Apóstol'),
+  ('sofia@kofe.test',   'Santa Rosa de Lima'),
+  ('andrea@kofe.test',  'Santa Clara')
+) as s(correo, campus)
+join public.campus k on k.nombre = s.campus
+where p.correo = s.correo;
+
+-- 10.2 Actividades de prueba en varios campus
+insert into public.avisos
+  (titulo, descripcion, categoria_id, campus_id, fecha, hora, hora_fin, lugar, organizador,
+   imagen_url, cupo, permite_inscripcion, activo, estado, nota_moderacion)
+select s.titulo, s.descripcion,
+       (select id from public.categorias where nombre = s.categoria),
+       (select id from public.campus where nombre = s.campus),
+       public.hoy_hn() + s.dias, s.hora::time, s.hora_fin::time, s.lugar, s.organizador,
+       null, s.cupo, s.inscripcion, true, s.estado, s.nota
+from (values
+  -- San Pedro y San Pablo (San Pedro Sula)
+  ('Congreso de Emprendimiento Sampedrano',
+   'Conferencias y paneles con emprendedores de la zona norte sobre cómo iniciar un negocio, conseguir financiamiento y crecer de forma sostenible. Incluye constancia de participación.',
+   'Académico', 'San Pedro y San Pablo', 2, '08:00', '12:00', 'Auditorio del campus', 'Facultad de Ciencias Económicas', 120, true, 'aprobado', null),
+  ('Torneo de baloncesto San Pedro y San Pablo',
+   'Torneo relámpago de baloncesto 3x3 entre carreras. Inscripción individual; la coordinación arma los equipos. Traer ropa deportiva y carné estudiantil.',
+   'Deportivo', 'San Pedro y San Pablo', 4, '16:00', '19:00', 'Cancha techada', 'Coordinación de Deportes', 24, true, 'aprobado', null),
+  ('Charla: salud mental en época de exámenes',
+   'Psicólogos de Vida Estudiantil comparten técnicas para manejar el estrés, organizar el tiempo de estudio y dormir mejor durante los exámenes. Actividad ya realizada.',
+   'Estudiantil', 'San Pedro y San Pablo', -2, '10:00', '11:00', 'Aula 204', 'Vida Estudiantil', 60, true, 'aprobado', null),
+
+  -- San Isidro (La Ceiba)
+  ('Limpieza de playa con voluntariado universitario',
+   'Jornada de voluntariado para limpiar la playa y clasificar residuos reciclables. Se entregarán guantes, bolsas e hidratación. Cuenta como horas de vinculación.',
+   'Estudiantil', 'San Isidro', 3, '07:00', '11:00', 'Playa La Barra, La Ceiba', 'Pastoral Social', 40, true, 'aprobado', null),
+  ('Taller de turismo sostenible en Atlántida',
+   'Taller práctico sobre diseño de rutas turísticas responsables con las comunidades y el medio ambiente del litoral atlántico.',
+   'Académico', 'San Isidro', 8, '14:00', '17:00', 'Laboratorio de Turismo', 'Carrera de Turismo', 35, true, 'aprobado', null),
+
+  -- Dios Espíritu Santo (Choluteca)
+  ('Feria agroindustrial del Sur',
+   'Exposición de proyectos de estudiantes y productores de la zona sur: agroindustria, camarón, melón y energías renovables. Entrada libre para toda la comunidad.',
+   'Institucional', 'Dios Espíritu Santo', 5, '09:00', '15:00', 'Explanada del campus', 'Dirección del campus', null, false, 'aprobado', null),
+  ('Misa de acción de gracias del campus Dios Espíritu Santo',
+   'Celebración eucarística de fin de período para dar gracias por el año académico. Toda la comunidad universitaria está invitada; confirma tu asistencia.',
+   'Pastoral', 'Dios Espíritu Santo', 1, '07:00', '08:00', 'Capilla del campus', 'Pastoral Universitaria', null, true, 'aprobado', null),
+
+  -- Jesús Sacramentado (Siguatepeque)
+  ('Jornada de reforestación en Siguatepeque',
+   'Siembra de 500 árboles nativos en la zona de recarga hídrica del municipio, junto al ICF y la alcaldía. Llevar ropa cómoda, gorra y agua.',
+   'Estudiantil', 'Jesús Sacramentado', 6, '07:30', '11:30', 'Cerro Calanterique (punto de reunión: portón del campus)', 'Vida Estudiantil', 50, true, 'aprobado', null),
+  ('Seminario de enfermería comunitaria',
+   'Seminario sobre atención primaria en salud, visitas domiciliarias y promoción de la salud en comunidades rurales.',
+   'Académico', 'Jesús Sacramentado', 12, '08:00', '12:00', 'Auditorio del campus', 'Facultad de Ciencias de la Salud', 45, true, 'aprobado', null),
+
+  -- Santiago Apóstol (Danlí)
+  ('Festival cultural del Oriente',
+   'Noche de música, danza folclórica y gastronomía del oriente del país presentada por los grupos artísticos del campus. Entrada libre.',
+   'Estudiantil', 'Santiago Apóstol', 9, '17:00', '21:00', 'Plaza central del campus', 'Grupos artísticos UNICAH', null, false, 'aprobado', null),
+
+  -- Santa Rosa de Lima (Santa Rosa de Copán)
+  ('Recorrido histórico por Santa Rosa de Copán',
+   'Visita guiada por el centro histórico, la catedral y la antigua fábrica de puros. Cupo limitado por el transporte.',
+   'Estudiantil', 'Santa Rosa de Lima', 7, '08:00', '12:00', 'Salida desde el portón del campus', 'Vida Estudiantil', 25, true, 'aprobado', null),
+
+  -- Santa Clara (Juticalpa)
+  ('Taller de producción ganadera sostenible',
+   'Taller con productores de Olancho sobre manejo de pastos, bienestar animal y reducción de costos en la producción ganadera.',
+   'Académico', 'Santa Clara', 10, '09:00', '12:00', 'Finca experimental, aldea La Concepción', 'Carrera de Agronomía', 30, true, 'aprobado', null),
+
+  -- Sagrado Corazón de Jesús (Tegucigalpa)
+  ('Simulacro de evacuación por sismo',
+   'Simulacro institucional de evacuación. Al escuchar la alarma, sigue las rutas señalizadas hasta el punto de reunión de tu edificio. Participación obligatoria.',
+   'Institucional', 'Sagrado Corazón de Jesús', 2, '10:00', '10:45', 'Todos los edificios del campus', 'Comité de Emergencias', null, false, 'aprobado', null),
+
+  -- San José (Tegucigalpa)
+  ('Conversatorio de teología y sociedad',
+   'Diálogo abierto con docentes de Teología sobre el papel de la fe en los retos sociales de Honduras. Habrá espacio para preguntas.',
+   'Académico', 'San José', 4, '18:00', '20:00', 'Salón de usos múltiples', 'Facultad de Teología', 60, true, 'aprobado', null),
+
+  -- Espiritual El Tabor (Valle de Ángeles)
+  ('Retiro espiritual de Adviento en El Tabor',
+   'Día de retiro con oración, reflexión y convivencia para prepararse a la Navidad. Incluye almuerzo y transporte desde Tegucigalpa.',
+   'Pastoral', 'Espiritual El Tabor', 11, '07:00', '16:00', 'Casa de retiros El Tabor', 'Pastoral Universitaria', 40, true, 'aprobado', null),
+
+  -- San Jorge (Olanchito) y San Juan Bautista (Trujillo)
+  ('Jornada de orientación para nuevo ingreso en Olanchito',
+   'Bienvenida a los estudiantes de nuevo ingreso: recorrido por el campus, uso del portal estudiantil y presentación de los servicios universitarios.',
+   'Institucional', 'San Jorge', 6, '08:30', '11:30', 'Salón principal del campus', 'Admisiones', 80, true, 'aprobado', null),
+  ('Clínica de primeros auxilios acuáticos en Trujillo',
+   'Práctica de rescate básico y RCP en playa con apoyo de la Cruz Roja Hondureña. Cupo limitado por equipo de práctica.',
+   'Estudiantil', 'San Juan Bautista', 8, '08:00', '12:00', 'Playa municipal de Trujillo', 'Vida Estudiantil y Cruz Roja Hondureña', 20, true, 'aprobado', null),
+
+  -- Para todos los campus (campus = null)
+  ('Encuesta de satisfacción estudiantil',
+   'Responde la encuesta anual de satisfacción desde el portal estudiantil. Tus respuestas son anónimas y ayudan a mejorar los servicios de todos los campus.',
+   'Institucional', null, 15, null, null, 'En línea (portal estudiantil)', 'Dirección de Calidad', null, false, 'aprobado', null),
+
+  -- Para probar la moderación
+  ('Concierto navideño universitario',
+   'Concierto con el coro y la orquesta de la universidad, con villancicos tradicionales y música hondureña. Entrada con inscripción previa.',
+   'Estudiantil', 'Sagrado Corazón de Jesús', 13, '18:00', '20:00', 'Auditorio principal', 'Coordinación de Arte y Cultura', 200, true, 'pendiente', null),
+  ('Hackatón regional San Pedro Sula',
+   'Competencia de 12 horas para crear soluciones tecnológicas para la industria de la zona norte. Equipos de 3 a 4 estudiantes.',
+   'Académico', 'San Pedro y San Pablo', 16, '08:00', '20:00', 'Laboratorios de cómputo', 'Facultad de Ingeniería', 40, true, 'pendiente', null),
+  ('Venta de comida en el campus (duplicada)',
+   'Venta de comida típica para recaudar fondos para la graduación. Se aceptan pedidos con anticipación.',
+   'Estudiantil', 'Sagrado Corazón de Jesús', 3, '11:00', '14:00', 'Cafetería', 'Asociación de Estudiantes', null, false, 'retirado',
+   'Publicación duplicada: ya existe un aviso con la misma información. Unificar en uno solo.')
+) as s(titulo, descripcion, categoria, campus, dias, hora, hora_fin, lugar, organizador, cupo, inscripcion, estado, nota)
+on conflict (titulo) do update set
+  descripcion = excluded.descripcion, categoria_id = excluded.categoria_id, campus_id = excluded.campus_id,
+  fecha = excluded.fecha, hora = excluded.hora, hora_fin = excluded.hora_fin,
+  lugar = excluded.lugar, organizador = excluded.organizador, cupo = excluded.cupo,
+  permite_inscripcion = excluded.permite_inscripcion, activo = excluded.activo,
+  estado = excluded.estado, nota_moderacion = excluded.nota_moderacion;
+
+-- 10.3 Actividades de prueba originales: Tegucigalpa, excepto los avisos
+--      institucionales que aplican a TODOS los campus (campus = null)
+update public.avisos
+   set campus_id = (select id from public.campus where nombre = 'Sagrado Corazón de Jesús')
+ where titulo in ('Conferencia: Inteligencia Artificial aplicada a la empresa',
+                  'Torneo de fútbol sala interfacultades', 'Taller de primeros auxilios',
+                  'Misa de Adviento', 'Feria de proyectos de Ingeniería en Sistemas',
+                  'Jornada de donación de sangre', 'Charla de orientación vocacional',
+                  'Hackatón KOFE 2026');
+update public.avisos set campus_id = null
+ where titulo in ('Cancelación de período', 'Fecha límite de pago de matrícula');
+
+-- 10.4 Inscripciones de prueba (cada estudiante en actividades de su campus)
+insert into public.inscripciones (usuario_id, aviso_id)
+select p.id, a.id
+from (values
+  ('ana@kofe.test',     'Congreso de Emprendimiento Sampedrano'),
+  ('luis@kofe.test',    'Congreso de Emprendimiento Sampedrano'),
+  ('luis@kofe.test',    'Torneo de baloncesto San Pedro y San Pablo'),
+  ('ana@kofe.test',     'Charla: salud mental en época de exámenes'),
+  ('luis@kofe.test',    'Charla: salud mental en época de exámenes'),
+  ('maria@kofe.test',   'Limpieza de playa con voluntariado universitario'),
+  ('jose@kofe.test',    'Misa de acción de gracias del campus Dios Espíritu Santo'),
+  ('daniela@kofe.test', 'Jornada de reforestación en Siguatepeque'),
+  ('sofia@kofe.test',   'Recorrido histórico por Santa Rosa de Copán'),
+  ('andrea@kofe.test',  'Taller de producción ganadera sostenible')
+) as s(correo, titulo)
+join public.perfiles p on p.correo = s.correo
+join public.avisos   a on a.titulo = s.titulo
+on conflict (usuario_id, aviso_id) do nothing;
+
+-- 10.5 Recordatorios de prueba
+insert into public.recordatorios (usuario_id, aviso_id)
+select p.id, a.id
+from (values
+  ('maria@kofe.test', 'Taller de turismo sostenible en Atlántida'),
+  ('jose@kofe.test',  'Feria agroindustrial del Sur'),
+  ('olman@kofe.test', 'Simulacro de evacuación por sismo'),
+  ('carlos@kofe.test','Festival cultural del Oriente')
+) as s(correo, titulo)
+join public.perfiles p on p.correo = s.correo
+join public.avisos   a on a.titulo = s.titulo
+on conflict (usuario_id, aviso_id) do nothing;
+
+
+-- =====================================================================
+-- 23. ADMINISTRADOR Y MODERADOR POR CAMPUS  (= supabase/migrations/20261210000500_personal_por_campus.sql)
+-- =====================================================================
+-- =====================================================================
+-- ADMINISTRADOR Y MODERADOR POR CAMPUS
+--   · Un Administrador o Moderador CON campus solo maneja las
+--     actividades de su campus: crea, edita, oculta, elimina, aprueba,
+--     retira y ve inscritos únicamente ahí. Ve también los avisos
+--     generales ("Todos los campus"), pero no los puede tocar.
+--   · Un Administrador o Moderador SIN campus es GENERAL: maneja todos
+--     los campus y los avisos generales (admin@kofe.test, moderador@kofe.test).
+--   · El Administrador de campus solo ve y cambia el rol de los usuarios
+--     de su campus.
+--   · El personal no puede cambiar su propio campus desde la app.
+--   · Datos de prueba: un Administrador y un Moderador para cada campus.
+-- =====================================================================
+
+-- 1. ¿El usuario de la sesión puede ADMINISTRAR o MODERAR una actividad
+--    de ese campus? (personal general: todo; personal de campus: solo el suyo)
+create or replace function public._gestiona_campus(p_campus bigint)
+returns boolean
+language sql stable security definer set search_path = public
+as $$
+  select public.es_personal()
+     and (public.mi_campus() is null or coalesce(p_campus = public.mi_campus(), false));
+$$;
+
+-- ¿Puede VER una actividad de ese campus? (su campus + avisos generales;
+-- quien no tiene campus ve todos)
+create or replace function public._ve_campus(p_campus bigint)
+returns boolean
+language sql stable security definer set search_path = public
+as $$
+  select p_campus is null
+      or public.mi_campus() is null
+      or p_campus = public.mi_campus();
+$$;
+
+-- 2. Lectura directa de la tabla (Realtime)
+drop policy if exists "avisos_lectura" on public.avisos;
+create policy "avisos_lectura" on public.avisos
+  for select to authenticated
+  using (public._ve_campus(campus_id)
+         and ((activo = true and estado = 'aprobado') or public.es_personal()));
+
+-- 3. Lista de avisos: agrega "gestionable" (si el usuario la puede administrar/moderar)
+drop function if exists public.listar_avisos();
+create function public.listar_avisos()
+returns table (
+  id bigint, titulo text, descripcion text, categoria_id bigint, categoria text, color text,
+  fecha date, hora time, hora_fin time, lugar text, organizador text, imagen_url text,
+  cupo integer, permite_inscripcion boolean, activo boolean, finalizado boolean,
+  inscritos integer, inscrito boolean, leido boolean, recordatorio boolean,
+  estado text, nota_moderacion text, moderado_en timestamptz,
+  campus_id bigint, campus text, campus_ciudad text, campus_direccion text, campus_telefono text,
+  gestionable boolean
+)
+language sql stable security definer set search_path = public
+as $$
+  select
+    a.id, a.titulo, a.descripcion, a.categoria_id,
+    coalesce(c.nombre, 'General'), coalesce(c.color, '#0047BB'),
+    a.fecha, a.hora, a.hora_fin, a.lugar, a.organizador, a.imagen_url,
+    a.cupo, a.permite_inscripcion, a.activo,
+    public.esta_finalizado(a.fecha, a.hora_fin),
+    (select count(*)::int from public.inscripciones i where i.aviso_id = a.id),
+    exists (select 1 from public.inscripciones i where i.aviso_id = a.id and i.usuario_id = auth.uid()),
+    exists (select 1 from public.avisos_leidos l where l.aviso_id = a.id and l.usuario_id = auth.uid()),
+    exists (select 1 from public.recordatorios r where r.aviso_id = a.id and r.usuario_id = auth.uid()),
+    a.estado, a.nota_moderacion, a.moderado_en,
+    a.campus_id, k.nombre, k.ciudad, k.direccion, k.telefono,
+    public._gestiona_campus(a.campus_id)
+  from public.avisos a
+  left join public.categorias c on c.id = a.categoria_id
+  left join public.campus k on k.id = a.campus_id
+  where auth.uid() is not null
+    and public._ve_campus(a.campus_id)
+    and ((a.activo = true and a.estado = 'aprobado') or public.es_personal())
+  order by a.fecha, a.hora nulls last, a.id;
+$$;
+
+-- 4. Crear / editar actividad: el personal de campus solo en su campus
+create or replace function public.guardar_aviso(
+  p_id bigint, p_titulo text, p_descripcion text, p_categoria_id bigint, p_campus_id bigint,
+  p_fecha date, p_hora time, p_hora_fin time, p_lugar text, p_organizador text,
+  p_imagen_url text, p_cupo integer, p_permite_inscripcion boolean
+)
+returns bigint
+language plpgsql security definer set search_path = public
+as $$
+declare
+  v_usuario    uuid := public._usuario_actual();
+  v_es_admin   boolean := public.es_admin();
+  v_es_mod     boolean := public.es_moderador();
+  v_mi_campus  bigint := public.mi_campus();
+  v_id         bigint;
+  v_inscritos  integer;
+  v_fecha_ant  date;
+  v_campus_ant bigint;
+  v_regla      text;
+begin
+  if not (v_es_admin or v_es_mod) then
+    raise exception 'Solo un administrador o moderador puede hacer esta acción';
+  end if;
+  if p_id is null and not v_es_admin then
+    raise exception 'Solo un administrador puede crear actividades';
+  end if;
+  if v_mi_campus is not null and p_campus_id is distinct from v_mi_campus then
+    raise exception 'Solo puedes publicar actividades de tu campus';
+  end if;
+
+  if p_fecha is null then raise exception 'La fecha es obligatoria'; end if;
+  if p_categoria_id is not null and not exists (select 1 from public.categorias where id = p_categoria_id) then
+    raise exception 'Categoría no válida';
+  end if;
+  if p_campus_id is not null and not exists (select 1 from public.campus where id = p_campus_id and activo) then
+    raise exception 'Campus no válido';
+  end if;
+  if p_hora_fin is not null and p_hora is null then
+    raise exception 'Indica la hora de inicio si pones hora de fin';
+  end if;
+  if not coalesce(p_permite_inscripcion, false) and p_cupo is not null then
+    raise exception 'El cupo solo aplica si la actividad permite inscripción';
+  end if;
+
+  if p_id is null then
+    if p_fecha < public.hoy_hn() then
+      raise exception 'La fecha no puede ser anterior a hoy';
+    end if;
+    insert into public.avisos (titulo, descripcion, categoria_id, campus_id, fecha, hora, hora_fin, lugar,
+                               organizador, imagen_url, cupo, permite_inscripcion, activo, creado_por, estado)
+    values (btrim(p_titulo), btrim(p_descripcion), p_categoria_id, p_campus_id, p_fecha, p_hora, p_hora_fin,
+            nullif(btrim(p_lugar), ''), nullif(btrim(p_organizador), ''), nullif(btrim(p_imagen_url), ''),
+            p_cupo, coalesce(p_permite_inscripcion, false), true, v_usuario, 'pendiente')
+    returning id into v_id;
+    return v_id;
+  end if;
+
+  select a.fecha, a.campus_id into v_fecha_ant, v_campus_ant from public.avisos a where a.id = p_id for update;
+  if not found then raise exception 'Aviso no encontrado'; end if;
+  if not public._gestiona_campus(v_campus_ant) then
+    raise exception 'Esta actividad es de otro campus';
+  end if;
+  if p_fecha <> v_fecha_ant and p_fecha < public.hoy_hn() then
+    raise exception 'La fecha no puede ser anterior a hoy';
+  end if;
+
+  select count(*) into v_inscritos from public.inscripciones i where i.aviso_id = p_id;
+  if p_cupo is not null and p_cupo < v_inscritos then
+    raise exception 'El cupo no puede ser menor que los % inscritos actuales', v_inscritos;
+  end if;
+  if not coalesce(p_permite_inscripcion, false) and v_inscritos > 0 then
+    raise exception 'No se puede quitar la inscripción: ya hay % inscritos', v_inscritos;
+  end if;
+
+  update public.avisos set
+    titulo = btrim(p_titulo), descripcion = btrim(p_descripcion), categoria_id = p_categoria_id,
+    campus_id = p_campus_id,
+    fecha = p_fecha, hora = p_hora, hora_fin = p_hora_fin,
+    lugar = nullif(btrim(p_lugar), ''), organizador = nullif(btrim(p_organizador), ''),
+    imagen_url = nullif(btrim(p_imagen_url), ''), cupo = p_cupo,
+    permite_inscripcion = coalesce(p_permite_inscripcion, false), actualizado_en = now(),
+    -- Cambios del administrador vuelven a revisión; las correcciones del moderador no
+    estado          = case when v_es_admin then 'pendiente' else estado end,
+    nota_moderacion = case when v_es_admin then null else nota_moderacion end,
+    moderado_por    = case when v_es_mod then v_usuario else moderado_por end,
+    moderado_en     = case when v_es_mod then now() else moderado_en end
+  where id = p_id;
+  return p_id;
+exception
+  when unique_violation then raise exception 'Ya existe una actividad con ese título';
+  when check_violation  then
+    get stacked diagnostics v_regla = constraint_name;
+    raise exception '%', case v_regla
+      when 'avisos_titulo_largo'      then 'El título debe tener entre 5 y 120 caracteres'
+      when 'avisos_descripcion_largo' then 'La descripción debe tener entre 10 y 2000 caracteres'
+      when 'avisos_lugar_largo'       then 'El lugar admite máximo 150 caracteres'
+      when 'avisos_organizador_largo' then 'El organizador admite máximo 120 caracteres'
+      when 'avisos_cupo_rango'        then 'El cupo debe estar entre 1 y 5000'
+      when 'avisos_horas_orden'       then 'La hora de fin debe ser posterior a la hora de inicio'
+      when 'avisos_imagen_valida'     then 'La imagen no es válida'
+      else 'Datos no válidos' end;
+end;
+$$;
+
+-- 5. Ocultar / publicar y eliminar: solo actividades de su campus
+create or replace function public.cambiar_estado_aviso(p_id bigint, p_activo boolean)
+returns void
+language plpgsql security definer set search_path = public
+as $$
+declare v_campus bigint;
+begin
+  perform public._exigir_admin();
+  select a.campus_id into v_campus from public.avisos a where a.id = p_id;
+  if not found then raise exception 'Aviso no encontrado'; end if;
+  if not public._gestiona_campus(v_campus) then raise exception 'Esta actividad es de otro campus'; end if;
+  update public.avisos set activo = coalesce(p_activo, false), actualizado_en = now() where id = p_id;
+end;
+$$;
+
+create or replace function public.eliminar_aviso(p_id bigint)
+returns void
+language plpgsql security definer set search_path = public
+as $$
+declare v_campus bigint;
+begin
+  perform public._exigir_admin();
+  select a.campus_id into v_campus from public.avisos a where a.id = p_id;
+  if not found then raise exception 'Aviso no encontrado'; end if;
+  if not public._gestiona_campus(v_campus) then raise exception 'Esta actividad es de otro campus'; end if;
+  delete from public.avisos where id = p_id;
+end;
+$$;
+
+-- 6. Aprobar o retirar: el Moderador de campus solo en su campus
+create or replace function public.moderar_aviso(p_id bigint, p_accion text, p_nota text default null)
+returns text
+language plpgsql security definer set search_path = public
+as $$
+declare
+  v_mod    uuid := public._exigir_moderador();
+  v_nota   text := nullif(btrim(coalesce(p_nota, '')), '');
+  v_campus bigint;
+begin
+  if p_accion not in ('aprobar', 'retirar') then
+    raise exception 'Acción de moderación no válida';
+  end if;
+  if p_accion = 'retirar' and (v_nota is null or char_length(v_nota) < 5) then
+    raise exception 'Escribe el motivo del retiro (mínimo 5 caracteres)';
+  end if;
+  if char_length(coalesce(v_nota, '')) > 500 then
+    raise exception 'La nota admite máximo 500 caracteres';
+  end if;
+
+  select a.campus_id into v_campus from public.avisos a where a.id = p_id for update;
+  if not found then raise exception 'Aviso no encontrado'; end if;
+  if not public._gestiona_campus(v_campus) then
+    raise exception 'Esta actividad es de otro campus: la modera el moderador de ese campus';
+  end if;
+
+  update public.avisos set
+    estado = case p_accion when 'aprobar' then 'aprobado' else 'retirado' end,
+    nota_moderacion = v_nota,
+    moderado_por = v_mod, moderado_en = now(), actualizado_en = now()
+  where id = p_id;
+
+  return case p_accion when 'aprobar' then 'Actividad aprobada y publicada' else 'Actividad retirada' end;
+end;
+$$;
+
+-- 7. Inscritos: solo de actividades de su campus
+create or replace function public.inscritos_aviso(p_id bigint)
+returns table (nombre text, cuenta text, correo text, inscrito_en timestamptz)
+language plpgsql stable security definer set search_path = public
+as $$
+begin
+  if not public.es_personal() then
+    raise exception 'Solo un administrador o moderador puede hacer esta acción';
+  end if;
+  if not exists (select 1 from public.avisos a where a.id = p_id and public._gestiona_campus(a.campus_id)) then
+    raise exception 'Esta actividad es de otro campus';
+  end if;
+  return query
+    select p.nombre, p.cuenta, p.correo, i.creado_en
+    from public.inscripciones i join public.perfiles p on p.id = i.usuario_id
+    where i.aviso_id = p_id
+    order by i.creado_en;
+end;
+$$;
+
+-- 8. Usuarios y roles: el Administrador de campus solo ve y cambia los de su campus
+create or replace function public.listar_usuarios()
+returns table (id uuid, cuenta text, nombre text, correo text, rol text, foto_url text, creado_en timestamptz,
+               campus_id bigint, campus text, campus_ciudad text)
+language plpgsql stable security definer set search_path = public
+as $$
+declare v_mi_campus bigint;
+begin
+  perform public._exigir_admin();
+  v_mi_campus := public.mi_campus();
+  return query
+    select p.id, p.cuenta, p.nombre, p.correo, p.rol, p.foto_url, p.creado_en,
+           p.campus_id, k.nombre, k.ciudad
+    from public.perfiles p
+    left join public.campus k on k.id = p.campus_id
+    where v_mi_campus is null or p.campus_id = v_mi_campus
+    order by case p.rol when 'Administrador' then 0 when 'Moderador' then 1 else 2 end,
+             k.orden nulls first, p.nombre;
+end;
+$$;
+
+create or replace function public.cambiar_rol(p_usuario uuid, p_rol text)
+returns void
+language plpgsql security definer set search_path = public
+as $$
+declare
+  v_admin     uuid := public._exigir_admin();
+  v_mi_campus bigint := public.mi_campus();
+  v_actual    text;
+  v_campus    bigint;
+begin
+  if p_rol not in ('Estudiante', 'Moderador') then
+    raise exception 'Rol no válido';
+  end if;
+  if p_usuario = v_admin then
+    raise exception 'No puedes cambiar tu propio rol';
+  end if;
+  select rol, campus_id into v_actual, v_campus from public.perfiles where id = p_usuario for update;
+  if not found then raise exception 'Usuario no encontrado'; end if;
+  if v_actual = 'Administrador' then
+    raise exception 'No se puede cambiar el rol de un administrador';
+  end if;
+  if v_mi_campus is not null and v_campus is distinct from v_mi_campus then
+    raise exception 'Solo puedes cambiar el rol de usuarios de tu campus';
+  end if;
+  update public.perfiles set rol = p_rol where id = p_usuario;
+end;
+$$;
+
+-- 9. El personal no cambia su propio campus (definiría qué puede administrar)
+create or replace function public.cambiar_mi_campus(p_campus_id bigint)
+returns void
+language plpgsql security definer set search_path = public
+as $$
+declare v uuid := public._usuario_actual();
+begin
+  if public.es_personal() then
+    raise exception 'El campus del personal lo asigna la administración general';
+  end if;
+  if p_campus_id is null or not exists (select 1 from public.campus k where k.id = p_campus_id and k.activo) then
+    raise exception 'Campus no válido';
+  end if;
+  update public.perfiles set campus_id = p_campus_id where id = v;
+end;
+$$;
+
+-- 10. Permisos
+revoke execute on function public._gestiona_campus(bigint), public.listar_avisos() from public, anon;
+grant execute on function public._gestiona_campus(bigint), public.listar_avisos() to authenticated;
+grant execute on function public.mi_campus(), public.es_personal(), public._gestiona_campus(bigint) to service_role;
+
+-- 11. Datos de prueba: un Administrador y un Moderador por campus
+--     admin.<campus>@kofe.test / Admin#2026     mod.<campus>@kofe.test / Mod#2026
+do $$
+declare r record;
+begin
+  for r in
+    select s.slug, s.campus, k.id as campus_id
+    from (values
+      ('sagrado',      'Sagrado Corazón de Jesús'),
+      ('sanjose',      'San José'),
+      ('sps',          'San Pedro y San Pablo'),
+      ('siguatepeque', 'Jesús Sacramentado'),
+      ('olanchito',    'San Jorge'),
+      ('ceiba',        'San Isidro'),
+      ('santarosa',    'Santa Rosa de Lima'),
+      ('juticalpa',    'Santa Clara'),
+      ('tabor',        'Espiritual El Tabor'),
+      ('danli',        'Santiago Apóstol'),
+      ('trujillo',     'San Juan Bautista'),
+      ('choluteca',    'Dios Espíritu Santo')
+    ) as s(slug, campus)
+    join public.campus k on k.nombre = s.campus
+  loop
+    perform public._crear_usuario_prueba('admin.' || r.slug || '@kofe.test', 'Admin#2026', null,
+                                         'Administración ' || r.campus, 'Administrador');
+    perform public._crear_usuario_prueba('mod.' || r.slug || '@kofe.test', 'Mod#2026', null,
+                                         'Moderación ' || r.campus, 'Moderador');
+    update public.perfiles set campus_id = r.campus_id
+     where correo in ('admin.' || r.slug || '@kofe.test', 'mod.' || r.slug || '@kofe.test');
+  end loop;
+end $$;
+
+-- Las cuentas generales quedan sin campus (manejan todos los campus)
+update public.perfiles set campus_id = null where correo in ('admin@kofe.test', 'moderador@kofe.test');
 
 
 -- =====================================================================

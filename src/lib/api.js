@@ -60,12 +60,12 @@ export async function iniciarSesion(correo, password) {
 /* Crea la cuenta. Supabase envía el correo de confirmación con el
    servidor SMTP configurado (Authentication → SMTP Settings).
    Devuelve { requiereConfirmacion: true } si hay que confirmar el correo. */
-export async function registrarse({ correo, password, cuenta, nombre }) {
+export async function registrarse({ correo, password, cuenta, nombre, campus_id }) {
   const { data, error } = await supabase.auth.signUp({
     email: correo.trim().toLowerCase(),
     password,
     options: {
-      data: { cuenta: cuenta.trim(), nombre: nombre.trim().replace(/\s+/g, ' ') },
+      data: { cuenta: cuenta.trim(), nombre: nombre.trim().replace(/\s+/g, ' '), campus_id: campus_id ? String(campus_id) : null },
       emailRedirectTo: `${window.location.origin}${window.location.pathname}`
     }
   });
@@ -97,6 +97,9 @@ export async function miPerfil() {
   const filas = await rpc('mi_perfil');
   return Array.isArray(filas) && filas.length ? filas[0] : null;
 }
+
+/* El usuario elige o cambia su campus */
+export const cambiarMiCampus = (campusId) => rpc('cambiar_mi_campus', { p_campus_id: Number(campusId) });
 
 export const actualizarPerfil = (nombre, fotoUrl, notifCorreo = null) =>
   rpc('actualizar_perfil', {
@@ -184,7 +187,8 @@ export const guardarAviso = (id, f) => rpc('guardar_aviso', {
   p_titulo: f.titulo.trim(),
   p_descripcion: f.descripcion.trim(),
   p_categoria_id: f.categoria_id ? Number(f.categoria_id) : null,
-  p_campus_id: f.campus_id ? Number(f.campus_id) : null,
+  // 'todos' = la actividad es para todos los campus (null en la base)
+  p_campus_id: f.campus_id && f.campus_id !== 'todos' ? Number(f.campus_id) : null,
   p_fecha: f.fecha,
   p_hora: f.hora || null,
   p_hora_fin: f.hora_fin || null,

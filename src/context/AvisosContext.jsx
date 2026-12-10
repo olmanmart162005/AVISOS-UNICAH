@@ -132,7 +132,7 @@ export function AvisosProvider({ children }) {
   // Los estudiantes solo ven las publicadas y aprobadas; el personal ve todas en su panel
   const avisos = useMemo(() => todos.filter(esVisible), [todos]);
   // Pendientes de moderación (para el contador del Moderador)
-  const pendientes = useMemo(() => todos.filter((a) => a.estado === 'pendiente' && !a.finalizado).length, [todos]);
+  const pendientes = useMemo(() => todos.filter((a) => a.estado === 'pendiente' && !a.finalizado && a.gestionable !== false).length, [todos]);
 
   const recordatorios = useMemo(() => {
     const fin = new Set(todos.filter((a) => a.finalizado).map((a) => a.id));

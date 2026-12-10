@@ -1,5 +1,5 @@
 /* =====================================================================
-   Perfil — Foto, nombre y notificaciones del usuario
+   Perfil — Foto, nombre, campus y notificaciones del usuario
    La cuenta, el correo y el rol solo se muestran (no se pueden cambiar
    desde la app; la base de datos tampoco lo permite).
    ===================================================================== */
@@ -17,6 +17,8 @@ import { TIPOS_IMAGEN, validarImagen, validarNombre } from '../../lib/validacion
 import { iniciales } from '../../lib/utilidades.js';
 import { EncabezadoPagina } from '../../components/AvisoPartes.jsx';
 import BotonNotificaciones from '../../components/BotonNotificaciones.jsx';
+import SelectorCampus, { useCampus } from '../../components/SelectorCampus.jsx';
+import ApartmentIcon from '@mui/icons-material/Apartment';
 
 function Fila({ etiqueta, valor }) {
   return (
@@ -28,7 +30,9 @@ function Fila({ etiqueta, valor }) {
 }
 
 export default function Perfil() {
-  const { usuario, actualizarPerfil } = useSesion();
+  const { usuario, actualizarPerfil, cambiarCampus, esPersonal } = useSesion();
+  const listaCampus = useCampus();
+  const [campusElegido, setCampusElegido] = useState(usuario.campus_id ? String(usuario.campus_id) : '');
   const { notificar, conCarga } = useUi();
   const [nombre, setNombre] = useState(usuario.nombre);
   const [foto, setFoto] = useState(null);
@@ -63,6 +67,17 @@ export default function Perfil() {
       setFoto(null);
       setQuitarFoto(false);
       notificar('Perfil actualizado', 'success');
+    } catch (e) {
+      notificar(e.message, 'error');
+    }
+  }
+
+  async function guardarCampus() {
+    const k = listaCampus.find((x) => String(x.id) === campusElegido);
+    if (!k) return;
+    try {
+      await conCarga(() => cambiarCampus(k));
+      notificar(`Listo: ahora verás las actividades del campus ${k.nombre}`, 'success');
     } catch (e) {
       notificar(e.message, 'error');
     }
@@ -123,6 +138,31 @@ export default function Perfil() {
                 disabled={!hayCambios} onClick={guardar}>
           Guardar cambios
         </Button>
+      </Paper>
+
+      <Paper elevation={1} sx={{ p: { xs: 2.5, sm: 3 }, borderRadius: 2.5, mt: 2.5 }}>
+        <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
+          <ApartmentIcon color="primary" />
+          <Typography variant="h6" fontWeight={700}>Mi campus</Typography>
+        </Stack>
+        <Typography color="text.secondary" sx={{ mb: 2 }}>
+          {!esPersonal
+            ? 'Solo verás las actividades de tu campus y los avisos generales para todos los campus.'
+            : usuario.campus
+              ? `Eres ${usuario.rol.toLowerCase()} del campus ${usuario.campus} · ${usuario.campus_ciudad}: solo manejas las actividades de ese campus.`
+              : `Eres ${usuario.rol.toLowerCase()} general: manejas las actividades de todos los campus.`}
+        </Typography>
+        {/* El campus del personal lo asigna la administración general */}
+        {!esPersonal && (
+          <>
+            <SelectorCampus id="campus-perfil" value={campusElegido} onChange={setCampusElegido}
+                            helperText={usuario.campus ? `Actual: ${usuario.campus} · ${usuario.campus_ciudad}` : 'Todavía no has elegido tu campus'} />
+            <Button fullWidth variant="contained" startIcon={<SaveIcon />}
+                    disabled={!campusElegido || campusElegido === String(usuario.campus_id ?? '')} onClick={guardarCampus}>
+              Guardar campus
+            </Button>
+          </>
+        )}
       </Paper>
 
       <Paper elevation={1} sx={{ p: { xs: 2.5, sm: 3 }, borderRadius: 2.5, mt: 2.5 }}>

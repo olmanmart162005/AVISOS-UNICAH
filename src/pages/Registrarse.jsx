@@ -2,6 +2,7 @@
    Registrarse — Crear una cuenta (Supabase Auth)
    · Validaciones en vivo de cada campo (mismas reglas que la base).
    · Foto de perfil opcional (JPG/PNG/WEBP), con vista previa.
+   · Campus obligatorio: el estudiante solo verá las actividades de su campus.
    · Supabase envía un correo de confirmación con el servidor SMTP
      configurado; la cuenta se activa al abrir el enlace.
    ===================================================================== */
@@ -18,6 +19,7 @@ import MarkEmailReadIcon from '@mui/icons-material/MarkEmailRead';
 import Visibility from '@mui/icons-material/Visibility';
 import VisibilityOff from '@mui/icons-material/VisibilityOff';
 import TopBarPortal from '../components/TopBarPortal.jsx';
+import SelectorCampus from '../components/SelectorCampus.jsx';
 import { useSesion } from '../context/SesionContext.jsx';
 import { useUi } from '../context/UiContext.jsx';
 import * as Api from '../lib/api.js';
@@ -27,12 +29,13 @@ import {
 } from '../lib/validaciones.js';
 import { iniciales } from '../lib/utilidades.js';
 
-const VACIO = { nombre: '', cuenta: '', correo: '', password: '', confirmar: '' };
+const VACIO = { nombre: '', cuenta: '', campus_id: '', correo: '', password: '', confirmar: '' };
 
 function validarTodo(f) {
   return {
     nombre: validarNombre(f.nombre),
     cuenta: validarCuenta(f.cuenta),
+    campus_id: f.campus_id ? '' : 'Elige tu campus',
     correo: validarCorreo(f.correo),
     password: validarPassword(f.password),
     confirmar: validarConfirmacion(f.password, f.confirmar)
@@ -80,7 +83,7 @@ export default function Registrarse() {
   async function enviar(e) {
     e.preventDefault();
     setMensaje('');
-    setTocados({ nombre: true, cuenta: true, correo: true, password: true, confirmar: true });
+    setTocados({ nombre: true, cuenta: true, campus_id: true, correo: true, password: true, confirmar: true });
     if (Object.values(errores).some(Boolean) || errorFoto) {
       setMensaje('Revisa los campos marcados en rojo.');
       return;
@@ -177,6 +180,10 @@ export default function Registrarse() {
                 <TextField label="Número de cuenta" required value={f.cuenta} onChange={cambiar('cuenta')} onBlur={tocar('cuenta')}
                            error={Boolean(error('cuenta'))} helperText={error('cuenta') || 'Solo números (8 a 13 dígitos)'}
                            inputProps={{ inputMode: 'numeric', maxLength: 13 }} />
+                <SelectorCampus id="campus-registro" label="Campus" required value={f.campus_id}
+                                onChange={(v) => { setF((x) => ({ ...x, campus_id: v })); setTocados((t) => ({ ...t, campus_id: true })); }}
+                                onBlur={tocar('campus_id')} error={error('campus_id')}
+                                helperText="Verás las actividades de tu campus" />
                 <TextField label="Correo electrónico" required type="email" value={f.correo} onChange={cambiar('correo')}
                            onBlur={tocar('correo')} error={Boolean(error('correo'))}
                            helperText={error('correo') || 'Te enviaremos un enlace para confirmarlo'} autoComplete="email"

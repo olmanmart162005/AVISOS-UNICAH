@@ -18,6 +18,7 @@ import RemoveCircleIcon from '@mui/icons-material/RemoveCircle';
 import VisibilityIcon from '@mui/icons-material/Visibility';
 import SearchIcon from '@mui/icons-material/Search';
 import { useAvisos } from '../../context/AvisosContext.jsx';
+import { useSesion } from '../../context/SesionContext.jsx';
 import { useUi } from '../../context/UiContext.jsx';
 import * as Api from '../../lib/api.js';
 import { colorSeguro, fmtFecha, fmtFechaLarga, fmtHora, normalizar } from '../../lib/utilidades.js';
@@ -32,7 +33,10 @@ const SUBTITULOS = {
 };
 
 export default function Moderar() {
-  const { todos, refrescar, manejarError } = useAvisos();
+  const { todos: lista0, refrescar, manejarError } = useAvisos();
+  const { usuario } = useSesion();
+  // El moderador de un campus solo modera las actividades de su campus
+  const todos = useMemo(() => lista0.filter((a) => a.gestionable !== false), [lista0]);
   const { notificar, conCarga } = useUi();
   const [filtro, setFiltro] = useState('pendientes');
   const [texto, setTexto] = useState('');
@@ -77,7 +81,8 @@ export default function Moderar() {
 
   return (
     <Box sx={{ maxWidth: '68rem', mx: 'auto', px: { xs: 2, sm: 3 }, py: { xs: 3, sm: 4 } }}>
-      <EncabezadoPagina titulo="Moderación de publicaciones" subtitulo={SUBTITULOS[filtro]} />
+      <EncabezadoPagina titulo={usuario?.campus ? `Moderación · Campus ${usuario.campus}` : 'Moderación de publicaciones'}
+                        subtitulo={SUBTITULOS[filtro]} />
 
       <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} sx={{ mb: 2 }}>
         <ToggleButtonGroup size="small" exclusive color="primary" value={filtro}
@@ -112,7 +117,7 @@ export default function Moderar() {
                   <Typography fontWeight={700}>{a.titulo}</Typography>
                   <Typography variant="body2" color="text.secondary">
                     {fmtFecha(a.fecha)} · {fmtHora(a.hora)}{a.hora_fin ? `–${fmtHora(a.hora_fin)}` : ''}
-                    {a.campus ? ` · Campus ${a.campus}` : ''}{a.lugar ? ` · ${a.lugar}` : ''}{a.organizador ? ` · ${a.organizador}` : ''}
+                    {a.campus ? ` · Campus ${a.campus}` : ' · Todos los campus'}{a.lugar ? ` · ${a.lugar}` : ''}{a.organizador ? ` · ${a.organizador}` : ''}
                   </Typography>
                   <Typography variant="body2" sx={{
                     display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden', whiteSpace: 'pre-line'
@@ -181,11 +186,12 @@ function VistaPrevia({ aviso: a, onCerrar, onCorregir, onAccion }) {
           <Typography variant="body2" color="text.secondary">
             {fmtFechaLarga(a.fecha)} · {fmtHora(a.hora)}{a.hora_fin ? ` a ${fmtHora(a.hora_fin)}` : ''}
           </Typography>
-          {a.campus && (
-            <Typography variant="body2">
-              <strong>Campus:</strong> {a.campus} · {a.campus_ciudad}{a.campus_direccion ? ` · ${a.campus_direccion}` : ''}
-            </Typography>
-          )}
+          <Typography variant="body2">
+            <strong>Campus:</strong>{' '}
+            {a.campus
+              ? `${a.campus} · ${a.campus_ciudad}${a.campus_direccion ? ` · ${a.campus_direccion}` : ''}`
+              : 'Todos los campus (aviso general)'}
+          </Typography>
           {a.lugar && <Typography variant="body2"><strong>Lugar:</strong> {a.lugar}</Typography>}
           {a.organizador && <Typography variant="body2"><strong>Organiza:</strong> {a.organizador}</Typography>}
           <Typography variant="body2">

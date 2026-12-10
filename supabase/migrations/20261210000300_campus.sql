@@ -45,10 +45,8 @@ on conflict (nombre) do update set
 alter table public.avisos add column if not exists campus_id bigint references public.campus(id) on delete set null;
 create index if not exists idx_avisos_campus on public.avisos (campus_id);
 
--- Las actividades de prueba que ya existían son del campus de Tegucigalpa
-update public.avisos
-   set campus_id = (select id from public.campus where nombre = 'Sagrado Corazón de Jesús')
- where campus_id is null;
+-- (Sin campus = la actividad es para TODOS los campus. El campus de las
+--  actividades de prueba se asigna en la migración campus_estudiante.)
 
 -- 3. Lista de avisos con el campus
 drop function if exists public.listar_avisos();

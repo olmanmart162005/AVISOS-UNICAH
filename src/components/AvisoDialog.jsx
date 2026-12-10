@@ -105,11 +105,11 @@ export default function AvisoDialog() {
               <Detalle icono={<EventIcon fontSize="small" />} etiqueta="Fecha" valor={fmtFechaLarga(a.fecha)} />
               <Detalle icono={<ScheduleIcon fontSize="small" />} etiqueta="Hora"
                        valor={`${fmtHora(a.hora)}${a.hora_fin ? ` a ${fmtHora(a.hora_fin)}` : ''}`} />
-              {a.campus && (
-                <Detalle icono={<ApartmentIcon fontSize="small" />} etiqueta="Campus"
-                         valor={`${a.campus} · ${a.campus_ciudad}`}
-                         extra={[a.campus_direccion, a.campus_telefono && `Tel. ${a.campus_telefono}`].filter(Boolean).join(' · ')} />
-              )}
+              <Detalle icono={<ApartmentIcon fontSize="small" />} etiqueta="Campus"
+                       valor={a.campus ? `${a.campus} · ${a.campus_ciudad}` : 'Todos los campus'}
+                       extra={a.campus
+                         ? [a.campus_direccion, a.campus_telefono && `Tel. ${a.campus_telefono}`].filter(Boolean).join(' · ')
+                         : 'Aviso general para toda la universidad'} />
               {a.lugar && <Detalle icono={<PlaceIcon fontSize="small" />} etiqueta="Lugar" valor={a.lugar} />}
               {a.organizador && <Detalle icono={<PersonIcon fontSize="small" />} etiqueta="Organiza" valor={a.organizador} />}
             </Box>

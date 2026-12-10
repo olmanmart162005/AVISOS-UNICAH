@@ -53,7 +53,7 @@ export default function GestionUsuarios() {
     const t = normalizar(texto.trim());
     return (usuarios || []).filter((u) =>
       (filtro === 'todos' || u.rol === filtro)
-      && (!t || normalizar(`${u.nombre} ${u.correo} ${u.cuenta || ''}`).includes(t)));
+      && (!t || normalizar(`${u.nombre} ${u.correo} ${u.cuenta || ''} ${u.campus || ''} ${u.campus_ciudad || ''}`).includes(t)));
   }, [usuarios, filtro, texto]);
 
   async function aplicar() {
@@ -71,7 +71,9 @@ export default function GestionUsuarios() {
   return (
     <>
       <EncabezadoPagina titulo="Usuarios y roles"
-                        subtitulo="Asigna moderadores: aprueban, corrigen o retiran las publicaciones" />
+                        subtitulo={yo?.campus
+                          ? `Usuarios del campus ${yo.campus}: asigna moderadores para tu campus`
+                          : 'Asigna moderadores: aprueban, corrigen o retiran las publicaciones del campus del usuario'} />
 
       <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} sx={{ mb: 2 }}>
         <ToggleButtonGroup size="small" exclusive color="primary" value={filtro}
@@ -80,7 +82,7 @@ export default function GestionUsuarios() {
           <ToggleButton value="Moderador">Moderadores ({conteo.Moderador})</ToggleButton>
           <ToggleButton value="Estudiante">Estudiantes ({conteo.Estudiante})</ToggleButton>
         </ToggleButtonGroup>
-        <TextField size="small" placeholder="Buscar por nombre, correo o cuenta…" value={texto}
+        <TextField size="small" placeholder="Buscar por nombre, correo, cuenta o campus…" value={texto}
                    onChange={(e) => setTexto(e.target.value)} sx={{ flex: 1 }}
                    inputProps={{ 'aria-label': 'Buscar usuarios' }}
                    InputProps={{ startAdornment: <InputAdornment position="start"><SearchIcon /></InputAdornment> }} />
@@ -106,6 +108,9 @@ export default function GestionUsuarios() {
                   </Stack>
                   <Typography variant="body2" color="text.secondary" noWrap>
                     {u.cuenta ? `Cuenta ${u.cuenta} · ` : ''}{u.correo}
+                  </Typography>
+                  <Typography variant="caption" color="text.secondary" noWrap display="block">
+                    {u.campus ? `Campus ${u.campus} · ${u.campus_ciudad}` : (u.rol === 'Estudiante' ? 'Sin campus elegido' : 'Todos los campus')}
                   </Typography>
                 </Box>
               </Stack>

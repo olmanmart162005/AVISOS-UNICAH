@@ -186,14 +186,22 @@ Deno.serve(async (req) => {
 
       const avisoId = Number(body?.avisoId);
       const { data: aviso } = await admin.from('avisos')
-        .select('id, titulo, hora, activo, estado').eq('id', avisoId).single();
+        .select('id, titulo, hora, activo, estado, campus_id').eq('id', avisoId).single();
       if (!aviso || !aviso.activo || aviso.estado !== 'aprobado') return json({ error: 'Aviso no disponible' }, 404);
       if (!(await marcar(admin, aviso.id, null, 'nuevo_aviso'))) {
         return json({ ok: true, omitido: 'Ya notificado previamente' });
       }
 
-      const { data: subs } = await admin.from('push_suscripciones')
+      // Solo a quienes pertenecen al campus de la actividad (o sin campus);
+      // si la actividad es para todos los campus, a todos
+      let subsQuery = admin.from('push_suscripciones')
         .select('id, usuario_id, endpoint, p256dh, auth').neq('usuario_id', uid);
+      if (aviso.campus_id) {
+        const { data: perfiles } = await admin.from('perfiles').select('id')
+          .or(`campus_id.is.null,campus_id.eq.${Number(aviso.campus_id)}`);
+        subsQuery = subsQuery.in('usuario_id', (perfiles || []).map((p) => p.id));
+      }
+      const { data: subs } = await subsQuery;
       const enviados = await enviar(admin, subs || [], {
         titulo: 'Nueva actividad UNICAH',
         cuerpo: `${aviso.titulo}${aviso.hora ? ` · ${fmtHora(aviso.hora)}` : ''}`,

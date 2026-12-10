@@ -134,7 +134,7 @@ export function AvisoCard({ aviso }) {
           <Stack spacing={0.5}>
             <Dato icono={<EventIcon />}>{fmtFecha(aviso.fecha)}</Dato>
             <Dato icono={<ScheduleIcon />}>{fmtHora(aviso.hora)}</Dato>
-            {aviso.campus && <Dato icono={<ApartmentIcon />}>Campus {aviso.campus} · {aviso.campus_ciudad}</Dato>}
+            <Dato icono={<ApartmentIcon />}>{aviso.campus ? `Campus ${aviso.campus} · ${aviso.campus_ciudad}` : 'Todos los campus'}</Dato>
             {aviso.lugar && <Dato icono={<PlaceIcon />}>{aviso.lugar}</Dato>}
             {aviso.organizador && <Dato icono={<PersonIcon />}>{aviso.organizador}</Dato>}
           </Stack>

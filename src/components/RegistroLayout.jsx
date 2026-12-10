@@ -41,6 +41,7 @@ import { useUi } from '../context/UiContext.jsx';
 import { iniciales } from '../lib/utilidades.js';
 import { COLORES } from '../theme.js';
 import AvisoDialog from './AvisoDialog.jsx';
+import ElegirCampus from './ElegirCampus.jsx';
 import PanelRecordatorios from './PanelRecordatorios.jsx';
 
 export const ANCHO_LATERAL = '20rem';
@@ -301,6 +302,8 @@ function Estructura() {
 
       {/* Modal de detalle del aviso */}
       <AvisoDialog />
+      {/* Estudiantes sin campus: se les pide elegirlo */}
+      <ElegirCampus />
     </Box>
   );
 }

@@ -183,7 +183,7 @@ Deno.serve(async (req) => {
 
     const { data: aviso } = await admin
       .from('avisos')
-      .select('id, titulo, descripcion, fecha, hora, lugar, organizador, activo, estado')
+      .select('id, titulo, descripcion, fecha, hora, lugar, organizador, activo, estado, campus_id')
       .eq('id', avisoId)
       .single();
     if (!aviso || !aviso.activo || aviso.estado !== 'aprobado') return json({ error: 'Aviso no disponible' }, 404);
@@ -202,11 +202,15 @@ Deno.serve(async (req) => {
         .single();
       if (logErr || !logRow) return json({ ok: true, omitido: 'Ya notificado previamente' });
 
-      const { data: destinatarios } = await admin
+      // Solo a quienes pertenecen al campus de la actividad (o sin campus);
+      // si la actividad es para todos los campus, a todos
+      let consulta = admin
         .from('perfiles')
         .select('nombre, correo')
         .eq('notif_correo', true)
         .neq('id', uid);
+      if (aviso.campus_id) consulta = consulta.or(`campus_id.is.null,campus_id.eq.${Number(aviso.campus_id)}`);
+      const { data: destinatarios } = await consulta;
 
       const lista = (destinatarios || [])
         .filter((p) => correoEnviable(p.correo))

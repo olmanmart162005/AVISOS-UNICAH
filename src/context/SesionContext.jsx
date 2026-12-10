@@ -148,14 +148,22 @@ export function SesionProvider({ children }) {
     }));
   }, [usuario]);
 
+  /* Elegir o cambiar el campus (campus = { id, nombre, ciudad }) */
+  const cambiarCampus = useCallback(async (campus) => {
+    await Api.cambiarMiCampus(campus.id);
+    setUsuario((u) => ({ ...u, campus_id: campus.id, campus: campus.nombre, campus_ciudad: campus.ciudad }));
+  }, []);
+
   const valor = useMemo(() => ({
     usuario, cargando, evento, limpiarEvento: () => setEvento(null),
     esAdmin: usuario?.rol === 'Administrador',
     esModerador: usuario?.rol === 'Moderador',
     // Personal = Administrador o Moderador (ven lo pendiente, retirado u oculto)
     esPersonal: usuario?.rol === 'Administrador' || usuario?.rol === 'Moderador',
-    iniciar, registrar, cerrar, actualizarPerfil
-  }), [usuario, cargando, evento, iniciar, registrar, cerrar, actualizarPerfil]);
+    // Personal de un campus: solo maneja las actividades de ese campus (sin campus = general)
+    personalDeCampus: (usuario?.rol === 'Administrador' || usuario?.rol === 'Moderador') && Boolean(usuario?.campus_id),
+    iniciar, registrar, cerrar, actualizarPerfil, cambiarCampus
+  }), [usuario, cargando, evento, iniciar, registrar, cerrar, actualizarPerfil, cambiarCampus]);
 
   return <SesionContext.Provider value={valor}>{children}</SesionContext.Provider>;
 }

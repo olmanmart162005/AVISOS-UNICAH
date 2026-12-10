@@ -83,7 +83,7 @@ export function validarAviso(f, { esNuevo, hoyIso }) {
   else if (descripcion.length > 2000) e.descripcion = 'Máximo 2000 caracteres';
 
   if (!f.categoria_id) e.categoria_id = 'Elige una categoría';
-  if (!f.campus_id) e.campus_id = 'Elige el campus';
+  if (!f.campus_id) e.campus_id = 'Elige el campus (o "Todos los campus")';
 
   if (!f.fecha) e.fecha = 'Elige la fecha';
   else if (!/^\d{4}-\d{2}-\d{2}$/.test(f.fecha)) e.fecha = 'Fecha no válida';

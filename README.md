@@ -35,7 +35,8 @@ _version-html-anterior/     Primera versión en HTML/JS puro (solo referencia)
 1. En Supabase → **SQL Editor**, pegar todo `db/queries.sql` y dar **Run**
    (crea tablas, validaciones, seguridad RLS, buckets de fotos, Realtime, roles, campus y datos de prueba).
    Si la base ya existía, basta con correr en orden los archivos de `supabase/migrations/`:
-   `…_notificaciones_correo.sql`, `…_notificaciones_push.sql`, `…_moderador.sql` y `…_campus.sql`
+   `…_notificaciones_correo.sql`, `…_notificaciones_push.sql`, `…_moderador.sql`, `…_campus.sql`,
+   `…_campus_estudiante.sql` y `…_personal_por_campus.sql`
    (todos se pueden volver a ejecutar sin problema).
 2. En Supabase → **Authentication → URL Configuration**:
    - *Site URL*: la dirección de la app (ej. `http://localhost:5173` o la de Netlify).
@@ -49,10 +50,27 @@ _version-html-anterior/     Primera versión en HTML/JS puro (solo referencia)
 
    | Rol           | Correo             | Contraseña  |
    |---------------|--------------------|-------------|
-   | Administrador | `admin@kofe.test`  | `Admin#2026` |
-   | Moderador     | `moderador@kofe.test` | `Mod#2026` |
-   | Estudiante    | `olman@kofe.test`  | `Kofe#2026`  |
-   | Estudiante    | `fabio@kofe.test`, `kenny@kofe.test`, `eduar@kofe.test` | `Kofe#2026` |
+   | Administrador general (todos los campus) | `admin@kofe.test`  | `Admin#2026` |
+   | Moderador general (todos los campus) | `moderador@kofe.test` | `Mod#2026` |
+   | Administrador de un campus | `admin.<campus>@kofe.test` | `Admin#2026` |
+   | Moderador de un campus | `mod.<campus>@kofe.test` | `Mod#2026` |
+   | Estudiante · Sagrado Corazón (Tegucigalpa) | `olman@kofe.test`, `fabio@kofe.test`, `kenny@kofe.test`, `eduar@kofe.test` | `Kofe#2026` |
+   | Estudiante · San Pedro y San Pablo (SPS) | `ana@kofe.test`, `luis@kofe.test` | `Kofe#2026` |
+   | Estudiante · San Isidro (La Ceiba) | `maria@kofe.test` | `Kofe#2026` |
+   | Estudiante · Dios Espíritu Santo (Choluteca) | `jose@kofe.test` | `Kofe#2026` |
+   | Estudiante · Jesús Sacramentado (Siguatepeque) | `daniela@kofe.test` | `Kofe#2026` |
+   | Estudiante · Santiago Apóstol (Danlí) | `carlos@kofe.test` | `Kofe#2026` |
+   | Estudiante · Santa Rosa de Lima (Santa Rosa de Copán) | `sofia@kofe.test` | `Kofe#2026` |
+   | Estudiante · Santa Clara (Juticalpa) | `andrea@kofe.test` | `Kofe#2026` |
+
+   `<campus>` = `sagrado` (Sagrado Corazón), `sanjose`, `sps` (San Pedro y San Pablo),
+   `siguatepeque` (Jesús Sacramentado), `olanchito` (San Jorge), `ceiba` (San Isidro),
+   `santarosa` (Santa Rosa de Lima), `juticalpa` (Santa Clara), `tabor` (El Tabor),
+   `danli` (Santiago Apóstol), `trujillo` (San Juan Bautista), `choluteca` (Dios Espíritu Santo).
+   Ejemplo: `admin.sps@kofe.test` / `Admin#2026`.
+
+   Los datos de prueba incluyen actividades en casi todos los campus, avisos para todos los campus,
+   dos actividades **pendientes** y una **retirada** (para probar la moderación), inscripciones y recordatorios.
 
    Para volver administrador a cualquier cuenta (solo desde el SQL Editor):
    `update public.perfiles set rol = 'Administrador' where correo = 'correo@ejemplo.com';`
@@ -109,7 +127,22 @@ Administrador ni cambiar su propio rol.
 Cada actividad indica en qué **campus** de la UNICAH se realiza (12 campus, con ciudad, dirección y
 teléfono en la tabla `campus`). El campo es obligatorio en el formulario y va antes de *Lugar*
 (que queda para el sitio exacto, por ejemplo “Auditorio principal”). El campus se muestra en las
-tarjetas y en el detalle, y la página **Avisos** tiene un filtro por campus.
+tarjetas y en el detalle. El Administrador también puede elegir **“Todos los campus”** para avisos
+generales (por ejemplo, el pago de matrícula).
+
+**Campus del estudiante:** al **crear la cuenta** el estudiante elige su campus (obligatorio) y desde
+entonces **solo ve las actividades de su campus** y los avisos para todos los campus. La base de datos
+aplica el filtro (`listar_avisos`, inscripción, recordatorios y Realtime), no solo la pantalla.
+- Se puede cambiar en **Mi perfil → Mi campus**.
+- A las cuentas que aún no tienen campus, la app se lo pide al entrar.
+- **Personal por campus:** cada campus tiene su Administrador y su Moderador. Solo manejan las
+  actividades de **su** campus (crear, editar, ocultar, eliminar, aprobar, retirar, ver inscritos);
+  el formulario les deja el campus fijo. Ven los avisos generales, pero no los pueden modificar.
+  El Administrador de campus solo ve y asigna moderadores entre los usuarios de su campus.
+- El Administrador y el Moderador **generales** (sin campus) manejan todos los campus y los avisos
+  para “Todos los campus”, y tienen el filtro por campus en *Avisos*.
+- El campus del personal no se cambia desde la app (lo asigna la administración general en la base).
+- La notificación de “actividad nueva” solo les llega a los estudiantes de ese campus.
 
 ## Actividades finalizadas
 Una actividad **finaliza** cuando pasa su fecha + hora de fin (sin hora de fin, al terminar el día),
