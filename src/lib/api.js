@@ -87,7 +87,8 @@ export async function reenviarConfirmacion(correo) {
 }
 
 export async function cerrarSesion() {
-  await supabase.auth.signOut();
+  // scope local: cierra solo esta pestaña/dispositivo, no las otras sesiones
+  await supabase.auth.signOut({ scope: 'local' });
 }
 
 export const cuentaDisponible = (cuenta) => rpc('cuenta_disponible', { p_cuenta: cuenta.trim() });
@@ -144,6 +145,18 @@ export async function listarCategorias() {
   return respuesta.data || [];
 }
 
+/* Campus de la UNICAH (si la tabla aún no existe, lista vacía para no bloquear la app) */
+export async function listarCampus() {
+  try {
+    const { data, error } = await supabase.from('campus')
+      .select('id, nombre, ciudad, direccion, telefono').eq('activo', true).order('orden');
+    if (error) { console.warn('Campus:', error.message); return []; }
+    return data || [];
+  } catch {
+    return [];
+  }
+}
+
 export const inscribirse = (avisoId) => rpc('inscribirse', { p_aviso_id: avisoId });
 export const cancelarInscripcion = (avisoId) => rpc('cancelar_inscripcion', { p_aviso_id: avisoId });
 export const marcarLeido = (avisoId) => rpc('marcar_leido', { p_aviso_id: avisoId });
@@ -171,6 +184,7 @@ export const guardarAviso = (id, f) => rpc('guardar_aviso', {
   p_titulo: f.titulo.trim(),
   p_descripcion: f.descripcion.trim(),
   p_categoria_id: f.categoria_id ? Number(f.categoria_id) : null,
+  p_campus_id: f.campus_id ? Number(f.campus_id) : null,
   p_fecha: f.fecha,
   p_hora: f.hora || null,
   p_hora_fin: f.hora_fin || null,

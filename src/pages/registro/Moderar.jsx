@@ -53,7 +53,7 @@ export default function Moderar() {
       if (filtro === 'pendientes' && a.estado !== 'pendiente') return false;
       if (filtro === 'publicadas' && (a.estado !== 'aprobado' || a.finalizado)) return false;
       if (filtro === 'retiradas' && a.estado !== 'retirado') return false;
-      return !t || normalizar(`${a.titulo} ${a.descripcion} ${a.lugar} ${a.organizador} ${a.categoria}`).includes(t);
+      return !t || normalizar(`${a.titulo} ${a.descripcion} ${a.lugar} ${a.organizador} ${a.categoria} ${a.campus || ''}`).includes(t);
     });
   }, [todos, filtro, texto]);
 
@@ -112,7 +112,7 @@ export default function Moderar() {
                   <Typography fontWeight={700}>{a.titulo}</Typography>
                   <Typography variant="body2" color="text.secondary">
                     {fmtFecha(a.fecha)} · {fmtHora(a.hora)}{a.hora_fin ? `–${fmtHora(a.hora_fin)}` : ''}
-                    {a.lugar ? ` · ${a.lugar}` : ''}{a.organizador ? ` · ${a.organizador}` : ''}
+                    {a.campus ? ` · Campus ${a.campus}` : ''}{a.lugar ? ` · ${a.lugar}` : ''}{a.organizador ? ` · ${a.organizador}` : ''}
                   </Typography>
                   <Typography variant="body2" sx={{
                     display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden', whiteSpace: 'pre-line'
@@ -181,6 +181,11 @@ function VistaPrevia({ aviso: a, onCerrar, onCorregir, onAccion }) {
           <Typography variant="body2" color="text.secondary">
             {fmtFechaLarga(a.fecha)} · {fmtHora(a.hora)}{a.hora_fin ? ` a ${fmtHora(a.hora_fin)}` : ''}
           </Typography>
+          {a.campus && (
+            <Typography variant="body2">
+              <strong>Campus:</strong> {a.campus} · {a.campus_ciudad}{a.campus_direccion ? ` · ${a.campus_direccion}` : ''}
+            </Typography>
+          )}
           {a.lugar && <Typography variant="body2"><strong>Lugar:</strong> {a.lugar}</Typography>}
           {a.organizador && <Typography variant="body2"><strong>Organiza:</strong> {a.organizador}</Typography>}
           <Typography variant="body2">

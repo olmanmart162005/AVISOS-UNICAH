@@ -28,6 +28,7 @@ export function AvisosProvider({ children }) {
 
   const [datos, setDatos] = useState([]);          // tal como vienen de la base
   const [categorias, setCategorias] = useState([]);
+  const [campus, setCampus] = useState([]);
   const [recordatoriosBD, setRecordatoriosBD] = useState([]);
   const [estadoCarga, setEstadoCarga] = useState('cargando'); // cargando | listo | error
   // El aviso abierto vive en el historial (#/registro/... con state.aviso):
@@ -54,11 +55,12 @@ export function AvisosProvider({ children }) {
     if (!usuario) return;
     setEstadoCarga('cargando');
     try {
-      const [a, c, r] = await conCarga(() => Promise.all([
-        Api.listarAvisos(), Api.listarCategorias(), Api.misRecordatorios()
+      const [a, c, r, k] = await conCarga(() => Promise.all([
+        Api.listarAvisos(), Api.listarCategorias(), Api.misRecordatorios(), Api.listarCampus()
       ]));
       setDatos(a);
       setCategorias(c);
+      setCampus(k);
       setRecordatoriosBD(r);
       setEstadoCarga('listo');
     } catch (e) {
@@ -229,7 +231,7 @@ export function AvisosProvider({ children }) {
   const avisoAbierto = useMemo(() => todos.find((a) => a.id === avisoAbiertoId) || null, [todos, avisoAbiertoId]);
 
   const valor = {
-    avisos, todos, categorias, recordatorios, estadoCarga, noLeidos, cupoLleno,
+    avisos, todos, categorias, campus, recordatorios, estadoCarga, noLeidos, cupoLleno,
     avisoAbierto, abrirAviso, cerrarAviso, manejarError, pendientes,
     cargar, refrescar, inscribirse, cancelarInscripcion, alternarRecordatorio
   };

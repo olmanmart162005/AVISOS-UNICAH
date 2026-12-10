@@ -17,10 +17,10 @@ import { useAvisos } from '../../context/AvisosContext.jsx';
 import { hoy, normalizar, parseFecha } from '../../lib/utilidades.js';
 import { AvisoCard, EncabezadoPagina, EstadoDatos, Vacio } from '../../components/AvisoPartes.jsx';
 
-const FILTROS_INICIALES = { estado: 'proximas', texto: '', categoria: '', fecha: 'todas', noLeidos: false };
+const FILTROS_INICIALES = { estado: 'proximas', texto: '', categoria: '', campus: '', fecha: 'todas', noLeidos: false };
 
 export default function Avisos() {
-  const { avisos, categorias, refrescar } = useAvisos();
+  const { avisos, categorias, campus, refrescar } = useAvisos();
   const [f, setF] = useState(FILTROS_INICIALES);
   const cambiar = (campo, valor) => setF((x) => ({ ...x, [campo]: valor }));
 
@@ -37,10 +37,11 @@ export default function Avisos() {
       if (f.estado === 'proximas' && a.finalizado) return false;
       if (f.estado === 'finalizadas' && !a.finalizado) return false;
       if (texto) {
-        const campos = normalizar([a.titulo, a.descripcion, a.lugar, a.organizador, a.categoria].join(' '));
+        const campos = normalizar([a.titulo, a.descripcion, a.lugar, a.organizador, a.categoria, a.campus, a.campus_ciudad].join(' '));
         if (!campos.includes(texto)) return false;
       }
       if (f.categoria && String(a.categoria_id) !== f.categoria) return false;
+      if (f.campus && String(a.campus_id) !== f.campus) return false;
       if (f.noLeidos && a.leido) return false;
       const d = parseFecha(a.fecha);
       if (f.fecha === 'semana' && (d < lunes || d > domingo)) return false;
@@ -78,7 +79,7 @@ export default function Avisos() {
               <ToggleButton value="todas">Todas ({totalEstado.todas})</ToggleButton>
             </ToggleButtonGroup>
           </Grid>
-          <Grid item xs={12} md={5}>
+          <Grid item xs={12} md={4}>
             <TextField
               fullWidth size="small" placeholder="Buscar por título, lugar u organizador…"
               value={f.texto} onChange={(e) => cambiar('texto', e.target.value)}
@@ -86,7 +87,19 @@ export default function Avisos() {
               InputProps={{ startAdornment: <InputAdornment position="start"><SearchIcon /></InputAdornment> }}
             />
           </Grid>
-          <Grid item xs={12} sm={6} md={3}>
+          <Grid item xs={12} sm={6} md={4}>
+            <FormControl fullWidth size="small">
+              <InputLabel id="lbl-campus">Campus</InputLabel>
+              <Select labelId="lbl-campus" label="Campus" value={f.campus}
+                      onChange={(e) => cambiar('campus', e.target.value)}>
+                <MenuItem value="">Todos los campus</MenuItem>
+                {campus.map((k) => (
+                  <MenuItem key={k.id} value={String(k.id)}>{k.nombre} · {k.ciudad}</MenuItem>
+                ))}
+              </Select>
+            </FormControl>
+          </Grid>
+          <Grid item xs={12} sm={6} md={4}>
             <FormControl fullWidth size="small">
               <InputLabel id="lbl-cat">Categoría</InputLabel>
               <Select labelId="lbl-cat" label="Categoría" value={f.categoria}
@@ -101,7 +114,7 @@ export default function Avisos() {
               </Select>
             </FormControl>
           </Grid>
-          <Grid item xs={12} sm={6} md={4} sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+          <Grid item xs={12} sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
             <ToggleButtonGroup size="small" exclusive color="primary" value={f.fecha}
                                onChange={(_, v) => v && cambiar('fecha', v)} aria-label="Filtrar por fecha">
               <ToggleButton value="todas">Todas</ToggleButton>

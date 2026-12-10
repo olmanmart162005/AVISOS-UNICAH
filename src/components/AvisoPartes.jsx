@@ -10,6 +10,7 @@ import { alpha } from '@mui/material/styles';
 import EventIcon from '@mui/icons-material/Event';
 import ScheduleIcon from '@mui/icons-material/Schedule';
 import PlaceIcon from '@mui/icons-material/Place';
+import ApartmentIcon from '@mui/icons-material/Apartment';
 import PersonIcon from '@mui/icons-material/Person';
 import GroupsIcon from '@mui/icons-material/Groups';
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
@@ -133,6 +134,7 @@ export function AvisoCard({ aviso }) {
           <Stack spacing={0.5}>
             <Dato icono={<EventIcon />}>{fmtFecha(aviso.fecha)}</Dato>
             <Dato icono={<ScheduleIcon />}>{fmtHora(aviso.hora)}</Dato>
+            {aviso.campus && <Dato icono={<ApartmentIcon />}>Campus {aviso.campus} · {aviso.campus_ciudad}</Dato>}
             {aviso.lugar && <Dato icono={<PlaceIcon />}>{aviso.lugar}</Dato>}
             {aviso.organizador && <Dato icono={<PersonIcon />}>{aviso.organizador}</Dato>}
           </Stack>

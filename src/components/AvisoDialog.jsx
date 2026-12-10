@@ -13,6 +13,7 @@ import CloseIcon from '@mui/icons-material/Close';
 import EventIcon from '@mui/icons-material/Event';
 import ScheduleIcon from '@mui/icons-material/Schedule';
 import PlaceIcon from '@mui/icons-material/Place';
+import ApartmentIcon from '@mui/icons-material/Apartment';
 import PersonIcon from '@mui/icons-material/Person';
 import HowToRegIcon from '@mui/icons-material/HowToReg';
 import EventBusyIcon from '@mui/icons-material/EventBusy';
@@ -25,13 +26,14 @@ import Icono from './Iconos.jsx';
 import { colorSeguro, estadoCupo, fmtFechaLarga, fmtHora, iconoCategoria } from '../lib/utilidades.js';
 import { BarraCupo, ChipCategoria } from './AvisoPartes.jsx';
 
-function Detalle({ icono, etiqueta, valor }) {
+function Detalle({ icono, etiqueta, valor, extra }) {
   return (
     <Stack direction="row" spacing={1.25} alignItems="flex-start">
       <Box sx={{ color: 'primary.main', bgcolor: '#E8EFFC', borderRadius: 2, p: 0.75, display: 'flex' }}>{icono}</Box>
       <Box>
         <Typography variant="caption" color="text.secondary" display="block">{etiqueta}</Typography>
         <Typography variant="body2" fontWeight={500}>{valor}</Typography>
+        {extra && <Typography variant="caption" color="text.secondary" display="block">{extra}</Typography>}
       </Box>
     </Stack>
   );
@@ -103,6 +105,11 @@ export default function AvisoDialog() {
               <Detalle icono={<EventIcon fontSize="small" />} etiqueta="Fecha" valor={fmtFechaLarga(a.fecha)} />
               <Detalle icono={<ScheduleIcon fontSize="small" />} etiqueta="Hora"
                        valor={`${fmtHora(a.hora)}${a.hora_fin ? ` a ${fmtHora(a.hora_fin)}` : ''}`} />
+              {a.campus && (
+                <Detalle icono={<ApartmentIcon fontSize="small" />} etiqueta="Campus"
+                         valor={`${a.campus} · ${a.campus_ciudad}`}
+                         extra={[a.campus_direccion, a.campus_telefono && `Tel. ${a.campus_telefono}`].filter(Boolean).join(' · ')} />
+              )}
               {a.lugar && <Detalle icono={<PlaceIcon fontSize="small" />} etiqueta="Lugar" valor={a.lugar} />}
               {a.organizador && <Detalle icono={<PersonIcon fontSize="small" />} etiqueta="Organiza" valor={a.organizador} />}
             </Box>

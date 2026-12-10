@@ -49,12 +49,13 @@ export function NotaModeracion({ aviso: a }) {
 }
 
 const FORM_VACIO = {
-  titulo: '', descripcion: '', categoria_id: '', fecha: '', hora: '', hora_fin: '',
+  titulo: '', descripcion: '', categoria_id: '', campus_id: '', fecha: '', hora: '', hora_fin: '',
   lugar: '', organizador: '', imagen_url: '', permite_inscripcion: true, cupo: ''
 };
 
 const aFormulario = (a) => ({
   titulo: a.titulo, descripcion: a.descripcion, categoria_id: a.categoria_id ? String(a.categoria_id) : '',
+  campus_id: a.campus_id ? String(a.campus_id) : '',
   fecha: a.fecha, hora: a.hora ? a.hora.slice(0, 5) : '', hora_fin: a.hora_fin ? a.hora_fin.slice(0, 5) : '',
   lugar: a.lugar || '', organizador: a.organizador || '', imagen_url: a.imagen_url || '',
   permite_inscripcion: a.permite_inscripcion, cupo: a.cupo == null ? '' : String(a.cupo)
@@ -100,7 +101,7 @@ function Actividades() {
         if (filtro === 'pendientes' && a.estado !== 'pendiente') return false;
         if (filtro === 'retiradas' && a.estado !== 'retirado') return false;
         if (filtro === 'ocultas' && a.activo) return false;
-        return !t || normalizar(`${a.titulo} ${a.lugar} ${a.organizador} ${a.categoria}`).includes(t);
+        return !t || normalizar(`${a.titulo} ${a.lugar} ${a.organizador} ${a.categoria} ${a.campus || ''}`).includes(t);
       })
       // Las finalizadas, de la más reciente a la más antigua
       .sort((x, y) => (filtro === 'finalizadas' ? y.fecha.localeCompare(x.fecha) : 0));
@@ -177,7 +178,7 @@ function Actividades() {
                   <Typography fontWeight={700}>{a.titulo}</Typography>
                   <Typography variant="body2" color="text.secondary">
                     {fmtFecha(a.fecha)} · {fmtHora(a.hora)}{a.hora_fin ? `–${fmtHora(a.hora_fin)}` : ''}
-                    {a.lugar ? ` · ${a.lugar}` : ''}
+                    {a.campus ? ` · Campus ${a.campus}` : ''}{a.lugar ? ` · ${a.lugar}` : ''}
                   </Typography>
                   <Typography variant="body2" color="text.secondary">
                     {a.permite_inscripcion
@@ -249,7 +250,7 @@ function Actividades() {
 export function FormularioAviso({ aviso, onCerrar, moderador = false }) {
   const theme = useTheme();
   const pantallaCompleta = useMediaQuery(theme.breakpoints.down('sm'));
-  const { categorias, refrescar } = useAvisos();
+  const { categorias, campus, refrescar } = useAvisos();
   const { notificar, conCarga } = useUi();
   const esNuevo = !aviso;
   const [f, setF] = useState(() => (aviso ? aFormulario(aviso) : FORM_VACIO));
@@ -353,8 +354,31 @@ export function FormularioAviso({ aviso, onCerrar, moderador = false }) {
                        InputLabelProps={{ shrink: true }} error={Boolean(err('hora_fin'))}
                        helperText={err('hora_fin') || 'Al pasar, se marca finalizada'} />
           </Grid>
+          <Grid item xs={12}>
+            <FormControl fullWidth required error={Boolean(err('campus_id'))}>
+              <InputLabel id="lbl-campus-form">Campus</InputLabel>
+              <Select labelId="lbl-campus-form" label="Campus" value={f.campus_id} onChange={cambiar('campus_id')}
+                      renderValue={(v) => {
+                        const k = campus.find((x) => String(x.id) === v);
+                        return k ? `${k.nombre} · ${k.ciudad}` : '';
+                      }}>
+                {campus.map((k) => (
+                  <MenuItem key={k.id} value={String(k.id)}>
+                    <Box>
+                      <Typography>{k.nombre} <Typography component="span" color="text.secondary">· {k.ciudad}</Typography></Typography>
+                      {k.direccion && <Typography variant="caption" color="text.secondary">{k.direccion}</Typography>}
+                    </Box>
+                  </MenuItem>
+                ))}
+              </Select>
+              <FormHelperText>
+                {err('campus_id') || (campus.length ? 'Campus de la UNICAH donde se realiza la actividad'
+                  : 'No se pudieron cargar los campus (ejecuta la migración de campus en Supabase)')}
+              </FormHelperText>
+            </FormControl>
+          </Grid>
           <Grid item xs={12} sm={6}>
-            <TextField fullWidth label="Lugar" value={f.lugar} onChange={cambiar('lugar')}
+            <TextField fullWidth label="Lugar" placeholder="Ej.: Auditorio principal" value={f.lugar} onChange={cambiar('lugar')}
                        error={Boolean(err('lugar'))} helperText={err('lugar') || ' '} inputProps={{ maxLength: 150 }} />
           </Grid>
           <Grid item xs={12} sm={6}>
