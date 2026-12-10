@@ -98,8 +98,9 @@ export async function miPerfil() {
   return Array.isArray(filas) && filas.length ? filas[0] : null;
 }
 
-/* El usuario elige o cambia su campus */
+/* El estudiante elige su campus (solo si no tiene) o confirma el que tiene; después ya no se cambia */
 export const cambiarMiCampus = (campusId) => rpc('cambiar_mi_campus', { p_campus_id: Number(campusId) });
+export const confirmarMiCampus = () => rpc('confirmar_mi_campus');
 
 export const actualizarPerfil = (nombre, fotoUrl, notifCorreo = null) =>
   rpc('actualizar_perfil', {

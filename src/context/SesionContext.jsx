@@ -148,10 +148,16 @@ export function SesionProvider({ children }) {
     }));
   }, [usuario]);
 
-  /* Elegir o cambiar el campus (campus = { id, nombre, ciudad }) */
+  /* Elegir el campus una sola vez (campus = { id, nombre, ciudad }) */
   const cambiarCampus = useCallback(async (campus) => {
     await Api.cambiarMiCampus(campus.id);
-    setUsuario((u) => ({ ...u, campus_id: campus.id, campus: campus.nombre, campus_ciudad: campus.ciudad }));
+    setUsuario((u) => ({ ...u, campus_id: campus.id, campus: campus.nombre, campus_ciudad: campus.ciudad, campus_confirmado: true }));
+  }, []);
+
+  /* Confirmar el campus registrado en la base (después ya no se cambia) */
+  const confirmarCampus = useCallback(async () => {
+    await Api.confirmarMiCampus();
+    setUsuario((u) => ({ ...u, campus_confirmado: true }));
   }, []);
 
   const valor = useMemo(() => ({
@@ -162,8 +168,8 @@ export function SesionProvider({ children }) {
     esPersonal: usuario?.rol === 'Administrador' || usuario?.rol === 'Moderador',
     // Personal de un campus: solo maneja las actividades de ese campus (sin campus = general)
     personalDeCampus: (usuario?.rol === 'Administrador' || usuario?.rol === 'Moderador') && Boolean(usuario?.campus_id),
-    iniciar, registrar, cerrar, actualizarPerfil, cambiarCampus
-  }), [usuario, cargando, evento, iniciar, registrar, cerrar, actualizarPerfil, cambiarCampus]);
+    iniciar, registrar, cerrar, actualizarPerfil, cambiarCampus, confirmarCampus
+  }), [usuario, cargando, evento, iniciar, registrar, cerrar, actualizarPerfil, cambiarCampus, confirmarCampus]);
 
   return <SesionContext.Provider value={valor}>{children}</SesionContext.Provider>;
 }

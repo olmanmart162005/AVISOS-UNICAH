@@ -45,7 +45,7 @@ export default function Moderar() {
   const [accion, setAccion] = useState(null);         // { aviso, tipo: 'aprobar' | 'retirar' }
 
   const conteo = useMemo(() => ({
-    pendientes: todos.filter((a) => a.estado === 'pendiente').length,
+    pendientes: todos.filter((a) => a.estado === 'pendiente' && !a.finalizado).length,
     publicadas: todos.filter((a) => a.estado === 'aprobado' && !a.finalizado).length,
     retiradas: todos.filter((a) => a.estado === 'retirado').length,
     todas: todos.length
@@ -54,7 +54,8 @@ export default function Moderar() {
   const lista = useMemo(() => {
     const t = normalizar(texto.trim());
     return todos.filter((a) => {
-      if (filtro === 'pendientes' && a.estado !== 'pendiente') return false;
+      // Las terminadas ya no se revisan (siguen en "Todas")
+      if (filtro === 'pendientes' && (a.estado !== 'pendiente' || a.finalizado)) return false;
       if (filtro === 'publicadas' && (a.estado !== 'aprobado' || a.finalizado)) return false;
       if (filtro === 'retiradas' && a.estado !== 'retirado') return false;
       return !t || normalizar(`${a.titulo} ${a.descripcion} ${a.lugar} ${a.organizador} ${a.categoria} ${a.campus || ''}`).includes(t);

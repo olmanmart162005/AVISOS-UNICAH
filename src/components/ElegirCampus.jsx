@@ -1,27 +1,41 @@
 /* =====================================================================
-   ElegirCampus — Se muestra a un ESTUDIANTE que todavía no tiene campus
-   (cuentas creadas antes de que existiera el campo). Hasta elegirlo ve
-   todas las actividades; al elegirlo solo verá las de su campus.
+   ElegirCampus — Se muestra a un ESTUDIANTE al entrar:
+   · Si ya tiene campus en la base y no lo ha confirmado: le pide
+     CONFIRMARLO.
+   · Si no tiene campus: lo elige una sola vez.
+   Después de confirmar o elegir, el campus ya no se puede cambiar desde
+   la app (la base de datos tampoco lo permite).
    ===================================================================== */
 import { useState } from 'react';
-import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, Typography } from '@mui/material';
+import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Typography } from '@mui/material';
 import ApartmentIcon from '@mui/icons-material/Apartment';
 import { useSesion } from '../context/SesionContext.jsx';
 import { useUi } from '../context/UiContext.jsx';
 import SelectorCampus, { useCampus } from './SelectorCampus.jsx';
 
 export default function ElegirCampus() {
-  const { usuario, esPersonal, cambiarCampus } = useSesion();
+  const { usuario, esPersonal, cambiarCampus, confirmarCampus } = useSesion();
   const { notificar, conCarga } = useUi();
   const campus = useCampus();
   const [valor, setValor] = useState('');
   const [error, setError] = useState('');
   const [despues, setDespues] = useState(false);
 
-  // Solo estudiantes sin campus (y solo si hay campus para elegir)
-  if (!usuario || esPersonal || usuario.campus_id || despues || !campus.length) return null;
+  if (!usuario || esPersonal || despues) return null;
+  const tieneCampus = Boolean(usuario.campus_id);
+  if (tieneCampus && usuario.campus_confirmado !== false) return null;   // ya confirmado
+  if (!tieneCampus && !campus.length) return null;                       // lista aún cargando
 
-  async function guardar() {
+  async function confirmar() {
+    try {
+      await conCarga(() => confirmarCampus());
+      notificar(`Campus confirmado: ${usuario.campus}`, 'success');
+    } catch (e) {
+      setError(e.message);
+    }
+  }
+
+  async function elegir() {
     const k = campus.find((x) => String(x.id) === valor);
     if (!k) { setError('Elige tu campus'); return; }
     try {
@@ -35,19 +49,39 @@ export default function ElegirCampus() {
   return (
     <Dialog open maxWidth="xs" fullWidth>
       <DialogTitle sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-        <ApartmentIcon color="primary" /> ¿En qué campus estudias?
+        <ApartmentIcon color="primary" /> {tieneCampus ? 'Confirma tu campus' : '¿En qué campus estudias?'}
       </DialogTitle>
       <DialogContent>
-        <Typography color="text.secondary" sx={{ mb: 2 }}>
-          Elige tu campus para ver solo las actividades que te corresponden. Puedes cambiarlo después en <b>Mi perfil</b>.
-        </Typography>
-        <SelectorCampus id="campus-primer-ingreso" required value={valor}
-                        onChange={(v) => { setValor(v); setError(''); }} error={error} />
-        <Alert severity="info" sx={{ mt: 1 }}>También verás los avisos generales para todos los campus.</Alert>
+        {tieneCampus ? (
+          <>
+            <Typography color="text.secondary" sx={{ mb: 2 }}>Tu cuenta está registrada en este campus:</Typography>
+            <Box sx={{ p: 2, borderRadius: 2, bgcolor: 'action.hover', mb: 2 }}>
+              <Typography variant="h6" fontWeight={700}>{usuario.campus}</Typography>
+              <Typography color="text.secondary">{usuario.campus_ciudad}</Typography>
+            </Box>
+            <Alert severity="warning">
+              Una vez confirmado <b>no lo podrás cambiar</b>. Si no es tu campus, comunícate con la administración antes de confirmar.
+            </Alert>
+          </>
+        ) : (
+          <>
+            <Typography color="text.secondary" sx={{ mb: 2 }}>
+              Elige tu campus para ver solo las actividades que te corresponden.
+            </Typography>
+            <SelectorCampus id="campus-primer-ingreso" required value={valor}
+                            onChange={(v) => { setValor(v); setError(''); }} />
+            <Alert severity="warning" sx={{ mt: 1 }}>
+              Revisa bien: después de guardarlo <b>no lo podrás cambiar</b>.
+            </Alert>
+          </>
+        )}
+        {error && <Alert severity="error" sx={{ mt: 1.5 }}>{error}</Alert>}
       </DialogContent>
       <DialogActions sx={{ px: 3, pb: 2 }}>
         <Button onClick={() => setDespues(true)}>Más tarde</Button>
-        <Button variant="contained" onClick={guardar}>Guardar</Button>
+        {tieneCampus
+          ? <Button variant="contained" onClick={confirmar}>Sí, es mi campus</Button>
+          : <Button variant="contained" onClick={elegir}>Guardar</Button>}
       </DialogActions>
     </Dialog>
   );

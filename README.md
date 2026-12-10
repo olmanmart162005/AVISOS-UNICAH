@@ -36,7 +36,8 @@ _version-html-anterior/     Primera versión en HTML/JS puro (solo referencia)
    (crea tablas, validaciones, seguridad RLS, buckets de fotos, Realtime, roles, campus y datos de prueba).
    Si la base ya existía, basta con correr en orden los archivos de `supabase/migrations/`:
    `…_notificaciones_correo.sql`, `…_notificaciones_push.sql`, `…_moderador.sql`, `…_campus.sql`,
-   `…_campus_estudiante.sql` y `…_personal_por_campus.sql`
+   `…_campus_estudiante.sql`, `…_personal_por_campus.sql`, `…_campus_confirmado.sql`
+   y `…_moderador_con_campus.sql`
    (todos se pueden volver a ejecutar sin problema).
 2. En Supabase → **Authentication → URL Configuration**:
    - *Site URL*: la dirección de la app (ej. `http://localhost:5173` o la de Netlify).
@@ -133,12 +134,16 @@ generales (por ejemplo, el pago de matrícula).
 **Campus del estudiante:** al **crear la cuenta** el estudiante elige su campus (obligatorio) y desde
 entonces **solo ve las actividades de su campus** y los avisos para todos los campus. La base de datos
 aplica el filtro (`listar_avisos`, inscripción, recordatorios y Realtime), no solo la pantalla.
-- Se puede cambiar en **Mi perfil → Mi campus**.
+- Al entrar, la app le pide **confirmar** el campus registrado en la base (o elegirlo si no tiene).
+  Después de confirmarlo **ya no lo puede cambiar** (ni desde la app ni llamando a la base), así sus
+  inscripciones nunca quedan en otro campus. Si quedó mal, se corrige en el SQL Editor (ver
+  `…_campus_confirmado.sql`).
 - A las cuentas que aún no tienen campus, la app se lo pide al entrar.
 - **Personal por campus:** cada campus tiene su Administrador y su Moderador. Solo manejan las
   actividades de **su** campus (crear, editar, ocultar, eliminar, aprobar, retirar, ver inscritos);
   el formulario les deja el campus fijo. Ven los avisos generales, pero no los pueden modificar.
   El Administrador de campus solo ve y asigna moderadores entre los usuarios de su campus.
+  Solo se puede hacer moderador a un usuario **con campus** (será moderador de ese campus).
 - El Administrador y el Moderador **generales** (sin campus) manejan todos los campus y los avisos
   para “Todos los campus”, y tienen el filtro por campus en *Avisos*.
 - El campus del personal no se cambia desde la app (lo asigna la administración general en la base).

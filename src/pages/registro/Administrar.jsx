@@ -90,7 +90,7 @@ function Actividades() {
 
   const conteo = useMemo(() => ({
     proximas: todos.filter((a) => a.activo && !a.finalizado).length,
-    pendientes: todos.filter((a) => a.estado === 'pendiente').length,
+    pendientes: todos.filter((a) => a.estado === 'pendiente' && !a.finalizado).length,
     retiradas: todos.filter((a) => a.estado === 'retirado').length,
     finalizadas: todos.filter((a) => a.finalizado).length,
     ocultas: todos.filter((a) => !a.activo).length,
@@ -103,7 +103,7 @@ function Actividades() {
       .filter((a) => {
         if (filtro === 'proximas' && (!a.activo || a.finalizado)) return false;
         if (filtro === 'finalizadas' && !a.finalizado) return false;
-        if (filtro === 'pendientes' && a.estado !== 'pendiente') return false;
+        if (filtro === 'pendientes' && (a.estado !== 'pendiente' || a.finalizado)) return false;
         if (filtro === 'retiradas' && a.estado !== 'retirado') return false;
         if (filtro === 'ocultas' && a.activo) return false;
         return !t || normalizar(`${a.titulo} ${a.lugar} ${a.organizador} ${a.categoria} ${a.campus || ''}`).includes(t);

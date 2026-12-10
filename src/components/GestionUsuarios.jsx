@@ -9,7 +9,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Alert, Avatar, Box, Button, Card, Chip, Dialog, DialogActions, DialogContent, DialogContentText,
-  DialogTitle, InputAdornment, Stack, TextField, ToggleButton, ToggleButtonGroup, Typography
+  DialogTitle, InputAdornment, Stack, TextField, ToggleButton, ToggleButtonGroup, Tooltip, Typography
 } from '@mui/material';
 import SearchIcon from '@mui/icons-material/Search';
 import GavelIcon from '@mui/icons-material/Gavel';
@@ -115,10 +115,15 @@ export default function GestionUsuarios() {
                 </Box>
               </Stack>
               {u.rol === 'Estudiante' && (
-                <Button variant="outlined" startIcon={<GavelIcon />} sx={{ alignSelf: { xs: 'flex-end', sm: 'center' } }}
-                        onClick={() => setConfirmar({ u, rol: 'Moderador' })}>
-                  Hacer moderador
-                </Button>
+                // Sin campus quedaría como moderador general: primero debe tener campus
+                <Tooltip title={u.campus_id ? '' : 'Este usuario todavía no tiene campus'}>
+                  <Box component="span" sx={{ alignSelf: { xs: 'flex-end', sm: 'center' } }}>
+                    <Button variant="outlined" startIcon={<GavelIcon />} disabled={!u.campus_id}
+                            onClick={() => setConfirmar({ u, rol: 'Moderador' })}>
+                      Hacer moderador
+                    </Button>
+                  </Box>
+                </Tooltip>
               )}
               {u.rol === 'Moderador' && (
                 <Button color="error" startIcon={<PersonOffIcon />} sx={{ alignSelf: { xs: 'flex-end', sm: 'center' } }}
@@ -136,7 +141,7 @@ export default function GestionUsuarios() {
         <DialogContent>
           <DialogContentText>
             {confirmar?.rol === 'Moderador'
-              ? `${confirmar?.u.nombre} podrá aprobar, corregir y retirar publicaciones.`
+              ? `${confirmar?.u.nombre} podrá aprobar, corregir y retirar publicaciones del campus ${confirmar?.u.campus}.`
               : `${confirmar?.u.nombre} volverá a ser estudiante y ya no podrá moderar.`}
             {' '}El cambio aplica la próxima vez que entre a la app.
           </DialogContentText>
