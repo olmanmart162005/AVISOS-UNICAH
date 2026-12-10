@@ -97,8 +97,12 @@ export async function miPerfil() {
   return Array.isArray(filas) && filas.length ? filas[0] : null;
 }
 
-export const actualizarPerfil = (nombre, fotoUrl) =>
-  rpc('actualizar_perfil', { p_nombre: nombre, p_foto_url: fotoUrl || null });
+export const actualizarPerfil = (nombre, fotoUrl, notifCorreo = null) =>
+  rpc('actualizar_perfil', {
+    p_nombre: nombre,
+    p_foto_url: fotoUrl || null,
+    p_notif_correo: notifCorreo
+  });
 
 /* Sube una imagen a un bucket y devuelve su URL pública */
 async function subirImagen(bucket, ruta, blob) {
@@ -188,4 +192,18 @@ export async function subirImagenAviso(archivo) {
   const blob = await comprimirImagen(archivo, { maxLado: 1200, calidad: 0.82 });
   const ruta = `${new Date().getFullYear()}/${crypto.randomUUID()}.jpg`;
   return subirImagen('avisos', ruta, blob);
+}
+
+/* ===================== NOTIFICACIONES POR CORREO ===================== */
+
+/* Dispara la Edge Function notificar-correo sin bloquear el flujo principal si falla */
+export async function enviarCorreoAviso(tipo, avisoId) {
+  try {
+    const { error } = await supabase.functions.invoke('notificar-correo', {
+      body: { tipo, avisoId }
+    });
+    if (error) console.warn('Notificación por correo:', error.message);
+  } catch (e) {
+    console.warn('Notificación por correo:', e?.message || e);
+  }
 }

@@ -72,6 +72,7 @@ export default function Administrar() {
   async function alternarPublicado(a) {
     try {
       await conCarga(() => Api.cambiarEstadoAviso(a.id, !a.activo));
+      if (!a.activo) Api.enviarCorreoAviso('nuevo_aviso', a.id);
       notificar(a.activo ? 'Actividad ocultada' : 'Actividad publicada', 'success');
       await refrescar();
     } catch (e) { manejarError(e); }
@@ -236,10 +237,12 @@ function FormularioAviso({ aviso, onCerrar }) {
     setErrorServidor('');
     if (Object.keys(errores).length || errorImagen) return;
     try {
+      let idGuardado;
       await conCarga(async () => {
         const imagen_url = imagen ? await Api.subirImagenAviso(imagen) : f.imagen_url;
-        await Api.guardarAviso(aviso?.id, { ...f, imagen_url });
+        idGuardado = await Api.guardarAviso(aviso?.id, { ...f, imagen_url });
       });
+      if (esNuevo && idGuardado) Api.enviarCorreoAviso('nuevo_aviso', idGuardado);
       notificar(esNuevo ? 'Actividad publicada. Los estudiantes recibirán una notificación.' : 'Cambios guardados', 'success');
       await refrescar();
       onCerrar();

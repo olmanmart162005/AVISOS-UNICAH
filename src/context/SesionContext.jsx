@@ -127,13 +127,18 @@ export function SesionProvider({ children }) {
     await Api.cerrarSesion();
   }, []);
 
-  /* Cambiar nombre y/o foto desde "Mi perfil" */
-  const actualizarPerfil = useCallback(async ({ nombre, foto, quitarFoto }) => {
+  /* Cambiar nombre, foto y/o preferencia de correo desde "Mi perfil" */
+  const actualizarPerfil = useCallback(async ({ nombre, foto, quitarFoto, notifCorreo = null }) => {
     let fotoUrl = quitarFoto ? null : usuario.foto_url;
     if (foto) fotoUrl = await Api.subirFotoPerfil(usuario.id, foto);
-    await Api.actualizarPerfil(nombre, fotoUrl);
-    Api.limpiarFotosViejas(usuario.id, fotoUrl).catch(() => {});
-    setUsuario((u) => ({ ...u, nombre: nombre.trim().replace(/\s+/g, ' '), foto_url: fotoUrl }));
+    await Api.actualizarPerfil(nombre, fotoUrl, notifCorreo);
+    if (foto || quitarFoto) Api.limpiarFotosViejas(usuario.id, fotoUrl).catch(() => {});
+    setUsuario((u) => ({
+      ...u,
+      nombre: nombre.trim().replace(/\s+/g, ' '),
+      foto_url: fotoUrl,
+      notif_correo: notifCorreo ?? u.notif_correo
+    }));
   }, [usuario]);
 
   const valor = useMemo(() => ({

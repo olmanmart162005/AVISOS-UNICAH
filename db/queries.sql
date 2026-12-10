@@ -87,14 +87,16 @@ $$;
 -- 4.1 Perfiles: 1 a 1 con auth.users (Supabase Auth guarda correo y
 --     contraseña encriptada; aquí solo van los datos públicos del perfil)
 create table if not exists public.perfiles (
-  id         uuid        primary key references auth.users(id) on delete cascade,
-  cuenta     text        unique,
-  nombre     text        not null,
-  correo     text        not null,
-  rol        text        not null default 'Estudiante',
-  foto_url   text,
-  creado_en  timestamptz not null default now()
+  id           uuid        primary key references auth.users(id) on delete cascade,
+  cuenta       text        unique,
+  nombre       text        not null,
+  correo       text        not null,
+  rol          text        not null default 'Estudiante',
+  foto_url     text,
+  notif_correo boolean     not null default true,
+  creado_en    timestamptz not null default now()
 );
+alter table public.perfiles add column if not exists notif_correo boolean not null default true;
 
 -- 4.2 Categorías
 create table if not exists public.categorias (
@@ -149,9 +151,24 @@ create table if not exists public.recordatorios (
   unique (usuario_id, aviso_id)
 );
 
+-- 4.7 Bitácora de notificaciones por correo (solo accesible con service_role)
+create table if not exists public.notificaciones_correo_log (
+  id         bigint      generated always as identity primary key,
+  aviso_id   bigint      references public.avisos(id)   on delete cascade,
+  usuario_id uuid        references public.perfiles(id) on delete cascade,
+  tipo       text        not null,
+  enviado_en timestamptz not null default now()
+);
+
 create index if not exists idx_inscripciones_aviso on public.inscripciones (aviso_id);
 create index if not exists idx_recordatorios_aviso on public.recordatorios (aviso_id);
 create index if not exists idx_avisos_fecha        on public.avisos (fecha);
+create unique index if not exists idx_notif_correo_unica
+  on public.notificaciones_correo_log (
+    aviso_id,
+    coalesce(usuario_id, '00000000-0000-0000-0000-000000000000'::uuid),
+    tipo
+  );
 
 
 -- =====================================================================
@@ -303,15 +320,17 @@ $$;
 --    · authenticated: lee avisos activos (los admin, también inactivos) y
 --      su propio perfil. Lo demás se hace SOLO por funciones RPC.
 -- =====================================================================
-alter table public.perfiles      enable row level security;
-alter table public.categorias    enable row level security;
-alter table public.avisos        enable row level security;
-alter table public.inscripciones enable row level security;
-alter table public.avisos_leidos enable row level security;
-alter table public.recordatorios enable row level security;
+alter table public.perfiles                  enable row level security;
+alter table public.categorias                enable row level security;
+alter table public.avisos                    enable row level security;
+alter table public.inscripciones             enable row level security;
+alter table public.avisos_leidos             enable row level security;
+alter table public.recordatorios             enable row level security;
+alter table public.notificaciones_correo_log enable row level security;
 
 revoke all on public.perfiles, public.categorias, public.avisos, public.inscripciones,
-              public.avisos_leidos, public.recordatorios from anon, authenticated;
+              public.avisos_leidos, public.recordatorios, public.notificaciones_correo_log
+       from anon, authenticated;
 
 grant select on public.categorias to anon, authenticated;
 grant select on public.avisos     to authenticated;
@@ -352,24 +371,26 @@ $$;
 -- 9.2 Perfil del usuario de la sesión
 drop function if exists public.mi_perfil();
 create function public.mi_perfil()
-returns table (id uuid, cuenta text, nombre text, correo text, rol text, foto_url text)
+returns table (id uuid, cuenta text, nombre text, correo text, rol text, foto_url text, notif_correo boolean)
 language sql stable security definer set search_path = public
 as $$
-  select p.id, p.cuenta, p.nombre, p.correo, p.rol, p.foto_url
+  select p.id, p.cuenta, p.nombre, p.correo, p.rol, p.foto_url, p.notif_correo
   from public.perfiles p where p.id = auth.uid();
 $$;
 
--- 9.3 Actualizar nombre y foto (el rol y la cuenta NO se pueden cambiar)
+-- 9.3 Actualizar nombre, foto y preferencia de correo (el rol y la cuenta NO se pueden cambiar)
 drop function if exists public.actualizar_perfil(text, text);
-create function public.actualizar_perfil(p_nombre text, p_foto_url text)
+drop function if exists public.actualizar_perfil(text, text, boolean);
+create function public.actualizar_perfil(p_nombre text, p_foto_url text, p_notif_correo boolean default null)
 returns void
 language plpgsql security definer set search_path = public
 as $$
 declare v uuid := public._usuario_actual();
 begin
   update public.perfiles
-     set nombre   = regexp_replace(btrim(p_nombre), '\s+', ' ', 'g'),
-         foto_url = nullif(btrim(p_foto_url), '')
+     set nombre       = regexp_replace(btrim(p_nombre), '\s+', ' ', 'g'),
+         foto_url     = nullif(btrim(p_foto_url), ''),
+         notif_correo = coalesce(p_notif_correo, notif_correo)
    where id = v;
 exception
   when check_violation then
@@ -683,7 +704,7 @@ grant execute on function public.esta_finalizado(date, time) to authenticated;
 grant execute on function public.es_admin()                  to authenticated;
 grant execute on function public.cuenta_disponible(text)     to anon, authenticated;
 grant execute on function public.mi_perfil()                 to authenticated;
-grant execute on function public.actualizar_perfil(text, text)  to authenticated;
+grant execute on function public.actualizar_perfil(text, text, boolean) to authenticated;
 grant execute on function public.listar_avisos()             to authenticated;
 grant execute on function public.inscribirse(bigint)         to authenticated;
 grant execute on function public.cancelar_inscripcion(bigint) to authenticated;
@@ -930,6 +951,31 @@ on conflict (usuario_id, aviso_id) do nothing;
 -- Comprobar seguridad (deben fallar o devolver vacío sin sesión):
 -- set role anon; select * from public.perfiles; reset role;          -- permission denied
 -- set role anon; select * from public.listar_avisos(); reset role;   -- permission denied
+-- =====================================================================
+-- 18. RECORDATORIOS DIARIOS POR CORREO (opcional, con pg_cron + pg_net)
+--     1) Habilitar extensiones pg_cron y pg_net en Database → Extensions.
+--     2) Desplegar Edge Function "notificar-correo" con --no-verify-jwt.
+--        La función valida la sesión de usuario o el encabezado x-cron-secret.
+--        Guardar el mismo valor en CRON_SECRET de la función y en Vault
+--        bajo el nombre avisos_unicah_cron_secret.
+--     3) Ejecutar una vez (7:00 a.m. Honduras = 13:00 UTC):
+-- select cron.schedule(
+--   'recordatorios-diarios-unicah',
+--   '0 13 * * *',
+--   $$
+--   select net.http_post(
+--     url := 'https://cfonxsngbhjqubzqewoc.supabase.co/functions/v1/notificar-correo',
+--     headers := jsonb_build_object(
+--       'Content-Type', 'application/json',
+--       'x-cron-secret', secreto.decrypted_secret
+--     ),
+--     body := '{"tipo": "recordatorios_diarios"}'::jsonb,
+--     timeout_milliseconds := 60000
+--   )
+--   from vault.decrypted_secrets as secreto
+--   where secreto.name = 'avisos_unicah_cron_secret';
+--   $$
+-- );
 -- =====================================================================
 -- FIN DEL SCRIPT
 -- =====================================================================

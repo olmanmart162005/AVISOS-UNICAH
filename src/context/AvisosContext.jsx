@@ -156,6 +156,9 @@ export function AvisosProvider({ children }) {
     const aviso = datos.find((a) => a.id === id);
     try {
       const r = await conCarga(() => Api.inscribirse(id));
+      if (r.mensaje === 'Inscripción realizada') {
+        Api.enviarCorreoAviso('inscripcion', id);
+      }
       const pronto = aviso && diasDesdeHoy(aviso.fecha) <= 1;
       notificar(pronto ? `${r.mensaje}. Aparecerá en tus recordatorios.` : `${r.mensaje}.`, 'success');
     } catch (e) {

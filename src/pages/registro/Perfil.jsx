@@ -5,7 +5,7 @@
    ===================================================================== */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Alert, Avatar, Box, Button, Chip, Divider, IconButton, Paper, Stack, TextField, Typography
+  Alert, Avatar, Box, Button, Chip, Divider, FormControlLabel, IconButton, Paper, Stack, Switch, TextField, Typography
 } from '@mui/material';
 import PhotoCameraIcon from '@mui/icons-material/PhotoCamera';
 import DeleteIcon from '@mui/icons-material/Delete';
@@ -35,7 +35,9 @@ export default function Perfil() {
   const [quitarFoto, setQuitarFoto] = useState(false);
   const [errorFoto, setErrorFoto] = useState('');
   const [tocado, setTocado] = useState(false);
+  const [guardandoCorreo, setGuardandoCorreo] = useState(false);
   const refFoto = useRef(null);
+  const notifCorreo = usuario.notif_correo ?? true;
 
   const errorNombre = validarNombre(nombre);
   const vistaPrevia = useMemo(() => (foto ? URL.createObjectURL(foto) : ''), [foto]);
@@ -63,6 +65,19 @@ export default function Perfil() {
       notificar('Perfil actualizado', 'success');
     } catch (e) {
       notificar(e.message, 'error');
+    }
+  }
+
+  async function alternarCorreo(e) {
+    const activo = e.target.checked;
+    setGuardandoCorreo(true);
+    try {
+      await actualizarPerfil({ nombre: usuario.nombre, notifCorreo: activo });
+      notificar(activo ? 'Notificaciones por correo activadas' : 'Notificaciones por correo desactivadas', activo ? 'success' : 'info');
+    } catch (err) {
+      notificar(err.message, 'error');
+    } finally {
+      setGuardandoCorreo(false);
     }
   }
 
@@ -119,6 +134,11 @@ export default function Perfil() {
           Recibe un aviso en tu celular o computadora cuando se publique una actividad nueva y cuando
           una actividad en la que estás inscrito (o con recordatorio) sea hoy, mañana o esté por empezar.
         </Typography>
+        <FormControlLabel
+          sx={{ mb: 1.5, display: 'flex' }}
+          control={<Switch checked={notifCorreo} disabled={guardandoCorreo} onChange={alternarCorreo} />}
+          label="Recibir avisos, confirmaciones y recordatorios por correo"
+        />
         <BotonNotificaciones />
         <Alert severity="info" sx={{ mt: 2 }}>
           En iPhone las notificaciones solo funcionan con la app instalada en la pantalla de inicio (iOS 16.4 o superior).
