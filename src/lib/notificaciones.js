@@ -106,6 +106,15 @@ export async function suscribirPush(clavePublica, guardar) {
   try {
     const reg = await navigator.serviceWorker.ready;
     let sub = await reg.pushManager.getSubscription();
+    // Si la suscripción se hizo con otra clave pública (claves renovadas), se rehace
+    if (sub && sub.options?.applicationServerKey) {
+      const actual = new Uint8Array(sub.options.applicationServerKey);
+      const nueva = base64ABytes(clavePublica);
+      if (actual.length !== nueva.length || actual.some((b, i) => b !== nueva[i])) {
+        await sub.unsubscribe();
+        sub = null;
+      }
+    }
     if (!sub) {
       sub = await reg.pushManager.subscribe({
         userVisibleOnly: true,
