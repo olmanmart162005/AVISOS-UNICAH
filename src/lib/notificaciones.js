@@ -78,3 +78,74 @@ export async function notificarSistema(clave, titulo, { cuerpo = '', ruta = '#/r
   }
   return true;
 }
+
+/* =====================================================================
+   PUSH: notificaciones que llegan aunque la app esté cerrada.
+   El navegador entrega una "suscripción" (dirección única del dispositivo)
+   que se guarda en Supabase; la función "notificar-push" la usa.
+   iPhone: solo con la app instalada (iOS 16.4+).
+   ===================================================================== */
+const CLAVE_PUSH = 'avisos_unicah_push';
+
+export const pushSoportado = () =>
+  soportadas() && 'serviceWorker' in navigator && 'PushManager' in window;
+
+/* ¿Este dispositivo recibe push del servidor? (entonces no se repiten
+   localmente los recordatorios) */
+export const pushActivo = () => localStorage.getItem(CLAVE_PUSH) === '1';
+
+function base64ABytes(b64) {
+  const s = atob((b64 + '='.repeat((4 - (b64.length % 4)) % 4)).replace(/-/g, '+').replace(/_/g, '/'));
+  return Uint8Array.from(s, (c) => c.charCodeAt(0));
+}
+
+/* Crea (o renueva) la suscripción y la guarda para el usuario actual.
+   guardar = Api.guardarSuscripcionPush. Devuelve true si quedó activa. */
+export async function suscribirPush(clavePublica, guardar) {
+  if (!pushSoportado() || permiso() !== 'granted' || !clavePublica) return false;
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) {
+      sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: base64ABytes(clavePublica)
+      });
+    }
+    const j = sub.toJSON();
+    await guardar({ endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth });
+    localStorage.setItem(CLAVE_PUSH, '1');
+    return true;
+  } catch (e) {
+    console.warn('Push:', e?.message || e);
+    localStorage.removeItem(CLAVE_PUSH);
+    return false;
+  }
+}
+
+/* Al cerrar sesión: este dispositivo deja de recibir push de ese usuario */
+export async function desuscribirPush(quitar) {
+  localStorage.removeItem(CLAVE_PUSH);
+  if (!pushSoportado()) return;
+  try {
+    const reg = await navigator.serviceWorker.getRegistration();
+    const sub = reg && await reg.pushManager.getSubscription();
+    if (!sub) return;
+    await quitar(sub.endpoint).catch(() => {});
+    await sub.unsubscribe();
+  } catch { /* sin conexión: el servidor la limpiará cuando falle */ }
+}
+
+/* Pide permiso, activa el push y manda una notificación de prueba.
+   api = { guardarSuscripcionPush, enviarPush } (de lib/api.js).
+   Devuelve el permiso resultante: granted | denied | default | unsupported */
+export async function activarNotificaciones(clavePublica, api) {
+  const r = await pedirPermiso();
+  if (r !== 'granted') return r;
+  const conPush = await suscribirPush(clavePublica, api.guardarSuscripcionPush);
+  const llegadas = conPush ? await api.enviarPush('prueba') : 0;
+  if (!llegadas) {
+    notificarSistema(null, 'Avisos UNICAH', { cuerpo: '¡Listo! Así se verán tus avisos y recordatorios.' });
+  }
+  return r;
+}

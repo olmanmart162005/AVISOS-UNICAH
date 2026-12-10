@@ -13,7 +13,7 @@ import { reenviarConfirmacion } from '../lib/api.js';
 import { validarCorreo } from '../lib/validaciones.js';
 
 export default function Login() {
-  const { iniciar, evento, limpiarEvento } = useSesion();
+  const { iniciar } = useSesion();
   const { notificar } = useUi();
   const navigate = useNavigate();
   const { puedeInstalar, instalar } = useInstalar();
@@ -35,12 +35,7 @@ export default function Login() {
     if (window.matchMedia('(min-width: 768px)').matches) refUsuario.current?.focus();
   }, []);
 
-  // Al volver del enlace del correo de confirmación
-  useEffect(() => {
-    if (evento === 'confirmado') setInfo('¡Correo confirmado! Ya puedes iniciar sesión.');
-    if (evento === 'enlace-invalido') setMensaje('El enlace de confirmación no es válido o ya expiró. Inicia sesión para pedir uno nuevo.');
-    if (evento) limpiarEvento();
-  }, [evento, limpiarEvento]);
+  // (Al volver del enlace del correo se muestra components/ConfirmacionCuenta.jsx)
 
   async function reenviar() {
     try {

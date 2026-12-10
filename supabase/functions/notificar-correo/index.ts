@@ -112,6 +112,7 @@ Deno.serve(async (req) => {
         .from('avisos')
         .select('id, titulo, fecha, hora, hora_fin, lugar')
         .eq('activo', true)
+        .eq('estado', 'aprobado')
         .in('fecha', [fechaHoy, mananaStr]);
 
       let enviados = 0;
@@ -182,17 +183,17 @@ Deno.serve(async (req) => {
 
     const { data: aviso } = await admin
       .from('avisos')
-      .select('id, titulo, descripcion, fecha, hora, lugar, organizador, activo')
+      .select('id, titulo, descripcion, fecha, hora, lugar, organizador, activo, estado')
       .eq('id', avisoId)
       .single();
-    if (!aviso || !aviso.activo) return json({ error: 'Aviso no disponible' }, 404);
+    if (!aviso || !aviso.activo || aviso.estado !== 'aprobado') return json({ error: 'Aviso no disponible' }, 404);
 
     // ------------------------------------------------------------------
-    // CASO 2: Nuevo aviso publicado (solo Administrador)
+    // CASO 2: Nuevo aviso publicado (al aprobarlo el Moderador o al mostrarlo el Administrador)
     // ------------------------------------------------------------------
     if (tipo === 'nuevo_aviso') {
       const { data: caller } = await admin.from('perfiles').select('rol').eq('id', uid).single();
-      if (caller?.rol !== 'Administrador') return json({ error: 'Solo administradores' }, 403);
+      if (!['Administrador', 'Moderador'].includes(caller?.rol)) return json({ error: 'Solo administradores o moderadores' }, 403);
 
       const { data: logRow, error: logErr } = await admin
         .from('notificaciones_correo_log')

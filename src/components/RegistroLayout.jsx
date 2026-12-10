@@ -29,8 +29,11 @@ import LogoutIcon from '@mui/icons-material/Logout';
 import InstallMobileIcon from '@mui/icons-material/InstallMobile';
 import AccountCircleIcon from '@mui/icons-material/AccountCircle';
 import AdminPanelSettingsIcon from '@mui/icons-material/AdminPanelSettings';
+import GavelIcon from '@mui/icons-material/Gavel';
 import NotificationsActiveIcon from '@mui/icons-material/NotificationsActive';
-import { pedirPermiso, usePermisoNotificaciones } from '../lib/notificaciones.js';
+import { activarNotificaciones, suscribirPush, usePermisoNotificaciones } from '../lib/notificaciones.js';
+import * as Api from '../lib/api.js';
+import { VAPID_PUBLIC_KEY } from '../config.js';
 import { useInstalar } from './InstalarApp.jsx';
 import { AvisosProvider, useAvisos } from '../context/AvisosContext.jsx';
 import { useSesion } from '../context/SesionContext.jsx';
@@ -51,7 +54,8 @@ const TITULOS = {
   mensajes: 'Mensajes',
   estadocuenta: 'Estado de cuenta',
   perfil: 'Mi perfil',
-  admin: 'Administrar'
+  admin: 'Administrar',
+  moderar: 'Moderación'
 };
 
 export default function RegistroLayout() {
@@ -68,10 +72,10 @@ function Estructura() {
   const esEscritorio = useMediaQuery(theme.breakpoints.up('md'));
   const navigate = useNavigate();
   const location = useLocation();
-  const { usuario, cerrar, esAdmin } = useSesion();
+  const { usuario, cerrar, esAdmin, esModerador } = useSesion();
   const permisoNotif = usePermisoNotificaciones();
   const { notificar } = useUi();
-  const { noLeidos, recordatorios, estadoCarga } = useAvisos();
+  const { noLeidos, recordatorios, estadoCarga, pendientes } = useAvisos();
   const { puedeInstalar, instalar } = useInstalar();
 
   const [lateralAbierto, setLateralAbierto] = useState(false);
@@ -96,12 +100,18 @@ function Estructura() {
     }
   }, [estadoCarga, recordatorios, notificar]);
 
+  // Con el permiso ya dado, este dispositivo queda suscrito al push del usuario
+  // (se renueva en cada entrada por si el navegador cambió la suscripción)
+  useEffect(() => {
+    if (permisoNotif === 'granted' && usuario) suscribirPush(VAPID_PUBLIC_KEY, Api.guardarSuscripcionPush);
+  }, [permisoNotif, usuario]);
+
   const ir = (ruta) => { setLateralAbierto(false); navigate(ruta); };
   const noDisponible = () => { setLateralAbierto(false); notificar('No disponible en el prototipo', 'info'); };
   const salir = async () => { setMenuUsuario(null); await cerrar(); navigate('/login', { replace: true }); };
   const activarNotificaciones = async () => {
     setMenuUsuario(null);
-    const r = await pedirPermiso();
+    const r = await activarNotificaciones(VAPID_PUBLIC_KEY, Api);
     notificar(r === 'granted' ? 'Notificaciones activadas' : 'No se activaron las notificaciones', r === 'granted' ? 'success' : 'warning');
   };
 
@@ -112,6 +122,7 @@ function Estructura() {
     { texto: 'Avisos', icono: <CampaignIcon />, ruta: 'avisos', contador: noLeidos },
     { texto: 'Mis inscripciones', icono: <EventAvailableIcon />, ruta: 'inscripciones' },
     ...(esAdmin ? [{ texto: 'Administrar', icono: <AdminPanelSettingsIcon />, ruta: 'admin', chip: 'Admin' }] : []),
+    ...(esModerador ? [{ texto: 'Moderación', icono: <GavelIcon />, ruta: 'moderar', contador: pendientes }] : []),
     { texto: 'Mi perfil', icono: <AccountCircleIcon />, ruta: 'perfil' },
     { texto: 'Credential Hub', icono: <WorkspacePremiumRoundedIcon />, accion: noDisponible },
     { texto: 'Mensajes', icono: <ForumIcon />, ruta: 'mensajes' },
@@ -223,6 +234,11 @@ function Estructura() {
         {esAdmin && (
           <MenuItem onClick={() => { setMenuUsuario(null); navigate('/registro/admin'); }}>
             <ListItemIcon><AdminPanelSettingsIcon fontSize="small" /></ListItemIcon>Administrar actividades
+          </MenuItem>
+        )}
+        {esModerador && (
+          <MenuItem onClick={() => { setMenuUsuario(null); navigate('/registro/moderar'); }}>
+            <ListItemIcon><GavelIcon fontSize="small" /></ListItemIcon>Moderación{pendientes ? ` (${pendientes})` : ''}
           </MenuItem>
         )}
         {permisoNotif === 'default' && (

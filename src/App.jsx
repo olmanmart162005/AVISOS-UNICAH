@@ -2,6 +2,7 @@
    App.jsx — Rutas de la aplicación
    Flujo: #/login → #/portal → #/redireccion → #/registro/main → #/registro/avisos
    Nuevas: #/registrarse · #/registro/perfil · #/registro/admin (solo administradores)
+           #/registro/moderar (solo moderadores)
    ===================================================================== */
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { CircularProgress, Stack, Typography } from '@mui/material';
@@ -19,6 +20,8 @@ import Mensajes from './pages/registro/Mensajes.jsx';
 import EstadoCuenta from './pages/registro/EstadoCuenta.jsx';
 import Perfil from './pages/registro/Perfil.jsx';
 import Administrar from './pages/registro/Administrar.jsx';
+import Moderar from './pages/registro/Moderar.jsx';
+import ConfirmacionCuenta from './components/ConfirmacionCuenta.jsx';
 
 /* Protege las rutas: sin sesión → login */
 function ConSesion({ children }) {
@@ -30,6 +33,12 @@ function ConSesion({ children }) {
 function SoloAdmin({ children }) {
   const { esAdmin } = useSesion();
   return esAdmin ? children : <Navigate to="/registro/main" replace />;
+}
+
+/* Solo moderadores: aprueban, corrigen o retiran publicaciones */
+function SoloModerador({ children }) {
+  const { esModerador } = useSesion();
+  return esModerador ? children : <Navigate to="/registro/main" replace />;
 }
 
 export default function App() {
@@ -46,6 +55,9 @@ export default function App() {
   }
 
   return (
+    <>
+    {/* Al volver del enlace del correo de confirmación */}
+    <ConfirmacionCuenta />
     <Routes>
       <Route path="/login" element={usuario ? <Navigate to="/portal" replace /> : <Login />} />
       <Route path="/registrarse" element={usuario ? <Navigate to="/portal" replace /> : <Registrarse />} />
@@ -62,10 +74,12 @@ export default function App() {
         <Route path="estadocuenta" element={<EstadoCuenta />} />
         <Route path="perfil" element={<Perfil />} />
         <Route path="admin" element={<SoloAdmin><Administrar /></SoloAdmin>} />
+        <Route path="moderar" element={<SoloModerador><Moderar /></SoloModerador>} />
         <Route path="*" element={<Navigate to="main" replace />} />
       </Route>
 
       <Route path="*" element={<Navigate to={usuario ? '/portal' : '/login'} replace />} />
     </Routes>
+    </>
   );
 }

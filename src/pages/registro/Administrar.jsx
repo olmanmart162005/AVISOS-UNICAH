@@ -2,14 +2,16 @@
    Administrar — Panel del administrador
    · Crear, editar, ocultar/publicar y eliminar actividades.
    · Ver la lista de inscritos de cada actividad.
-   · Filtros: próximas, finalizadas, ocultas y búsqueda.
+   · Filtros: próximas, en revisión, retiradas, finalizadas, ocultas y búsqueda.
+   · Lo que se crea o edita queda PENDIENTE hasta que un Moderador lo apruebe.
+   · Pestaña "Usuarios y roles": asignar o quitar el rol de Moderador.
    Todas las acciones se validan otra vez en la base (es_admin()).
    ===================================================================== */
 import { useMemo, useRef, useState } from 'react';
 import {
   Alert, Box, Button, Card, Checkbox, Chip, Dialog, DialogActions, DialogContent, DialogContentText,
   DialogTitle, FormControl, FormControlLabel, FormHelperText, Grid, IconButton, InputAdornment, InputLabel,
-  List, ListItem, ListItemText, MenuItem, Select, Stack, TextField, ToggleButton, ToggleButtonGroup,
+  List, ListItem, ListItemText, MenuItem, Select, Stack, Tab, Tabs, TextField, ToggleButton, ToggleButtonGroup,
   Tooltip, Typography, useMediaQuery
 } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
@@ -27,6 +29,24 @@ import * as Api from '../../lib/api.js';
 import { TIPOS_IMAGEN, validarAviso, validarImagen } from '../../lib/validaciones.js';
 import { colorSeguro, fmtFecha, fmtHora, hoyIsoHN, normalizar } from '../../lib/utilidades.js';
 import { ChipCategoria, EncabezadoPagina, EstadoDatos, Vacio } from '../../components/AvisoPartes.jsx';
+import GestionUsuarios from '../../components/GestionUsuarios.jsx';
+
+/* Chip del estado de moderación (las aprobadas no llevan chip) */
+export function ChipModeracion({ aviso: a }) {
+  if (a.estado === 'pendiente') return <Chip size="small" color="warning" variant="outlined" label="En revisión" />;
+  if (a.estado === 'retirado') return <Chip size="small" color="error" label="Retirada" />;
+  return null;
+}
+
+/* Nota que dejó el Moderador (motivo del retiro o comentario) */
+export function NotaModeracion({ aviso: a }) {
+  if (!a.nota_moderacion) return null;
+  return (
+    <Alert severity={a.estado === 'retirado' ? 'error' : 'info'} sx={{ py: 0, '& .MuiAlert-message': { py: 0.75 } }}>
+      <strong>{a.estado === 'retirado' ? 'Motivo del retiro: ' : 'Nota del moderador: '}</strong>{a.nota_moderacion}
+    </Alert>
+  );
+}
 
 const FORM_VACIO = {
   titulo: '', descripcion: '', categoria_id: '', fecha: '', hora: '', hora_fin: '',
@@ -41,6 +61,19 @@ const aFormulario = (a) => ({
 });
 
 export default function Administrar() {
+  const [pestana, setPestana] = useState('actividades');
+  return (
+    <Box sx={{ maxWidth: '68rem', mx: 'auto', px: { xs: 2, sm: 3 }, py: { xs: 3, sm: 4 } }}>
+      <Tabs value={pestana} onChange={(_, v) => setPestana(v)} variant="scrollable" sx={{ mb: 2 }}>
+        <Tab value="actividades" label="Actividades" />
+        <Tab value="usuarios" label="Usuarios y roles" />
+      </Tabs>
+      {pestana === 'actividades' ? <Actividades /> : <GestionUsuarios />}
+    </Box>
+  );
+}
+
+function Actividades() {
   const { todos, refrescar, manejarError } = useAvisos();
   const { notificar, conCarga } = useUi();
   const [filtro, setFiltro] = useState('proximas');
@@ -51,6 +84,8 @@ export default function Administrar() {
 
   const conteo = useMemo(() => ({
     proximas: todos.filter((a) => a.activo && !a.finalizado).length,
+    pendientes: todos.filter((a) => a.estado === 'pendiente').length,
+    retiradas: todos.filter((a) => a.estado === 'retirado').length,
     finalizadas: todos.filter((a) => a.finalizado).length,
     ocultas: todos.filter((a) => !a.activo).length,
     todas: todos.length
@@ -62,6 +97,8 @@ export default function Administrar() {
       .filter((a) => {
         if (filtro === 'proximas' && (!a.activo || a.finalizado)) return false;
         if (filtro === 'finalizadas' && !a.finalizado) return false;
+        if (filtro === 'pendientes' && a.estado !== 'pendiente') return false;
+        if (filtro === 'retiradas' && a.estado !== 'retirado') return false;
         if (filtro === 'ocultas' && a.activo) return false;
         return !t || normalizar(`${a.titulo} ${a.lugar} ${a.organizador} ${a.categoria}`).includes(t);
       })
@@ -72,8 +109,11 @@ export default function Administrar() {
   async function alternarPublicado(a) {
     try {
       await conCarga(() => Api.cambiarEstadoAviso(a.id, !a.activo));
-      if (!a.activo) Api.enviarCorreoAviso('nuevo_aviso', a.id);
-      notificar(a.activo ? 'Actividad ocultada' : 'Actividad publicada', 'success');
+      // Solo se avisa a los estudiantes si ya está aprobada por moderación
+      const aprobada = a.estado === 'aprobado';
+      if (!a.activo && aprobada) { Api.enviarCorreoAviso('nuevo_aviso', a.id); Api.enviarPush('nuevo_aviso', a.id); }
+      notificar(a.activo ? 'Actividad ocultada'
+        : aprobada ? 'Actividad visible para los estudiantes' : 'Se mostrará cuando un moderador la apruebe', 'success');
       await refrescar();
     } catch (e) { manejarError(e); }
   }
@@ -96,8 +136,9 @@ export default function Administrar() {
   }
 
   return (
-    <Box sx={{ maxWidth: '68rem', mx: 'auto', px: { xs: 2, sm: 3 }, py: { xs: 3, sm: 4 } }}>
-      <EncabezadoPagina titulo="Administrar actividades" subtitulo="Crea, edita y publica los avisos de la universidad">
+    <>
+      <EncabezadoPagina titulo="Administrar actividades"
+                        subtitulo="Crea y edita los avisos; un moderador los revisa antes de publicarse">
         <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEditando('nuevo')}>Nueva actividad</Button>
       </EncabezadoPagina>
 
@@ -105,6 +146,8 @@ export default function Administrar() {
         <ToggleButtonGroup size="small" exclusive color="primary" value={filtro}
                            onChange={(_, v) => v && setFiltro(v)} sx={{ flexWrap: 'wrap' }}>
           <ToggleButton value="proximas">Próximas ({conteo.proximas})</ToggleButton>
+          <ToggleButton value="pendientes">En revisión ({conteo.pendientes})</ToggleButton>
+          <ToggleButton value="retiradas">Retiradas ({conteo.retiradas})</ToggleButton>
           <ToggleButton value="finalizadas">Finalizadas ({conteo.finalizadas})</ToggleButton>
           <ToggleButton value="ocultas">Ocultas ({conteo.ocultas})</ToggleButton>
           <ToggleButton value="todas">Todas ({conteo.todas})</ToggleButton>
@@ -129,6 +172,7 @@ export default function Administrar() {
                     <ChipCategoria aviso={a} />
                     {a.finalizado && <Chip size="small" label="Finalizada" />}
                     {!a.activo && <Chip size="small" color="warning" label="Oculta" />}
+                    <ChipModeracion aviso={a} />
                   </Stack>
                   <Typography fontWeight={700}>{a.titulo}</Typography>
                   <Typography variant="body2" color="text.secondary">
@@ -140,6 +184,7 @@ export default function Administrar() {
                       ? `${a.inscritos} inscrito(s)${a.cupo ? ` de ${a.cupo}` : ' · sin límite'}`
                       : 'Aviso informativo (sin inscripción)'}
                   </Typography>
+                  <NotaModeracion aviso={a} />
                 </Stack>
                 <Stack direction="row" spacing={0.5} sx={{ alignSelf: { xs: 'flex-end', sm: 'center' } }}>
                   {a.permite_inscripcion && (
@@ -195,12 +240,13 @@ export default function Administrar() {
         </DialogContent>
         <DialogActions><Button onClick={() => setVerInscritos(null)}>Cerrar</Button></DialogActions>
       </Dialog>
-    </Box>
+    </>
   );
 }
 
-/* ---------------- Formulario de crear / editar ---------------- */
-function FormularioAviso({ aviso, onCerrar }) {
+/* ---------------- Formulario de crear / editar ----------------
+   moderador = true: el Moderador corrige una publicación (no cambia su estado) */
+export function FormularioAviso({ aviso, onCerrar, moderador = false }) {
   const theme = useTheme();
   const pantallaCompleta = useMediaQuery(theme.breakpoints.down('sm'));
   const { categorias, refrescar } = useAvisos();
@@ -242,8 +288,13 @@ function FormularioAviso({ aviso, onCerrar }) {
         const imagen_url = imagen ? await Api.subirImagenAviso(imagen) : f.imagen_url;
         idGuardado = await Api.guardarAviso(aviso?.id, { ...f, imagen_url });
       });
-      if (esNuevo && idGuardado) Api.enviarCorreoAviso('nuevo_aviso', idGuardado);
-      notificar(esNuevo ? 'Actividad publicada. Los estudiantes recibirán una notificación.' : 'Cambios guardados', 'success');
+      // Los estudiantes reciben la notificación cuando un moderador la aprueba
+      notificar(
+        moderador ? 'Corrección guardada'
+          : esNuevo ? 'Actividad enviada a moderación. Se publicará cuando un moderador la apruebe.'
+            : 'Cambios guardados. La actividad volvió a revisión del moderador.',
+        'success'
+      );
       await refrescar();
       onCerrar();
     } catch (e) {
@@ -253,8 +304,15 @@ function FormularioAviso({ aviso, onCerrar }) {
 
   return (
     <Dialog open onClose={onCerrar} fullScreen={pantallaCompleta} maxWidth="md" fullWidth scroll="paper">
-      <DialogTitle>{esNuevo ? 'Nueva actividad' : 'Editar actividad'}</DialogTitle>
+      <DialogTitle>{moderador ? 'Corregir publicación' : esNuevo ? 'Nueva actividad' : 'Editar actividad'}</DialogTitle>
       <DialogContent dividers>
+        {!moderador && (
+          <Alert severity="info" sx={{ mb: 2 }}>
+            {esNuevo
+              ? 'La actividad quedará en revisión: los estudiantes la verán cuando un moderador la apruebe.'
+              : 'Al guardar, la actividad vuelve a revisión y deja de verse hasta que un moderador la apruebe.'}
+          </Alert>
+        )}
         <Grid container spacing={2}>
           <Grid item xs={12}>
             <TextField fullWidth required label="Título" value={f.titulo} onChange={cambiar('titulo')}
@@ -349,7 +407,9 @@ function FormularioAviso({ aviso, onCerrar }) {
       </DialogContent>
       <DialogActions sx={{ px: 3, py: 2 }}>
         <Button onClick={onCerrar}>Cancelar</Button>
-        <Button variant="contained" onClick={guardar}>{esNuevo ? 'Publicar actividad' : 'Guardar cambios'}</Button>
+        <Button variant="contained" onClick={guardar}>
+          {moderador ? 'Guardar corrección' : esNuevo ? 'Enviar a revisión' : 'Guardar y enviar a revisión'}
+        </Button>
       </DialogActions>
     </Dialog>
   );

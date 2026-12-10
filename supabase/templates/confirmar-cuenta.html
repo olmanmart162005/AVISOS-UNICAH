@@ -1,0 +1,84 @@
+<!--
+  Plantilla del correo "Confirm signup" de Supabase Auth (Avisos UNICAH)
+  Dónde: Supabase → Authentication → Emails → Templates → Confirm signup
+  Asunto sugerido: Confirma tu cuenta · Avisos UNICAH
+  Pegar TODO este archivo en "Message body" (pestaña Source).
+  {{ .ConfirmationURL }} y {{ .SiteURL }} los rellena Supabase.
+-->
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Confirma tu cuenta · Avisos UNICAH</title>
+</head>
+<body style="margin:0;padding:0;background:#EEF2F8;font-family:Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#1F2937;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#EEF2F8;padding:24px 12px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0"
+               style="max-width:520px;background:#FFFFFF;border-radius:16px;overflow:hidden;box-shadow:0 6px 24px rgba(0,40,110,.10);">
+          <!-- Encabezado -->
+          <tr>
+            <td align="center" style="background:#0047BB;padding:22px 24px;">
+              <img src="{{ .SiteURL }}/assets/logo-unicah-barra-transparente.png" alt="UNICAH" height="44"
+                   style="display:block;height:44px;max-width:100%;border:0;">
+            </td>
+          </tr>
+
+          <!-- Contenido -->
+          <tr>
+            <td style="padding:32px 28px 8px;">
+              <p style="margin:0 0 6px;font-size:13px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#0047BB;">
+                Avisos UNICAH
+              </p>
+              <h1 style="margin:0 0 16px;font-size:24px;line-height:1.25;color:#0B1F44;">
+                Confirma tu cuenta
+              </h1>
+              <p style="margin:0 0 14px;font-size:16px;line-height:1.55;">
+                ¡Hola! Gracias por registrarte. Para activar tu cuenta y empezar a recibir los avisos,
+                actividades y recordatorios de la universidad, confirma tu correo:
+              </p>
+            </td>
+          </tr>
+
+          <!-- Botón -->
+          <tr>
+            <td align="center" style="padding:12px 28px 24px;">
+              <a href="{{ .ConfirmationURL }}"
+                 style="display:inline-block;background:#0047BB;color:#FFFFFF;text-decoration:none;font-size:16px;font-weight:700;
+                        padding:14px 34px;border-radius:12px;">
+                Confirmar mi correo
+              </a>
+            </td>
+          </tr>
+
+          <tr>
+            <td style="padding:0 28px 28px;">
+              <p style="margin:0 0 10px;font-size:13px;line-height:1.5;color:#6B7280;">
+                Si el botón no funciona, copia y pega este enlace en tu navegador:
+              </p>
+              <p style="margin:0 0 18px;font-size:12px;line-height:1.5;word-break:break-all;">
+                <a href="{{ .ConfirmationURL }}" style="color:#0047BB;">{{ .ConfirmationURL }}</a>
+              </p>
+              <p style="margin:0;font-size:13px;line-height:1.5;color:#6B7280;">
+                Si tú no creaste esta cuenta, puedes ignorar este mensaje.
+              </p>
+            </td>
+          </tr>
+
+          <!-- Pie -->
+          <tr>
+            <td align="center" style="background:#F6F8FC;padding:16px 24px;border-top:1px solid #E5EAF2;">
+              <p style="margin:0;font-size:12px;color:#8A94A6;">
+                Universidad Católica de Honduras · Proyecto KOFE
+              </p>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>

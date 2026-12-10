@@ -8,6 +8,7 @@
      el primer inicio de sesión.
    ===================================================================== */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { desuscribirPush } from '../lib/notificaciones.js';
 import * as Api from '../lib/api.js';
 import { supabase } from '../lib/supabase.js';
 import { blobADataUrl, comprimirImagen, dataUrlABlob } from '../lib/imagenes.js';
@@ -56,7 +57,10 @@ export function SesionProvider({ children }) {
 
     // Al volver del enlace de confirmación: ?code=... en la URL
     const traeCodigo = new URLSearchParams(window.location.search).has('code');
-    const errorEnlace = new URLSearchParams(window.location.search).get('error_description');
+    // El error puede venir en ?error_description=… o en #error=…&error_description=…
+    const hashError = /^#error=/.test(window.location.hash);
+    const errorEnlace = new URLSearchParams(window.location.search).get('error_description')
+      || (hashError ? new URLSearchParams(window.location.hash.slice(1)).get('error_description') || 'error' : null);
 
     const aplicarSesion = async (session) => {
       if (!session) {
@@ -82,7 +86,8 @@ export function SesionProvider({ children }) {
       if (traeCodigo || errorEnlace) {
         setEvento(errorEnlace ? 'enlace-invalido' : 'confirmado');
         // Quita ?code=... de la barra de direcciones
-        window.history.replaceState(null, '', `${window.location.pathname}${window.location.hash || '#/login'}`);
+        const hash = hashError || !window.location.hash ? '#/login' : window.location.hash;
+        window.history.replaceState(null, '', `${window.location.pathname}${hash}`);
       }
       aplicarSesion(data.session);
     });
@@ -122,6 +127,8 @@ export function SesionProvider({ children }) {
   }, []);
 
   const cerrar = useCallback(async () => {
+    // Primero (con la sesión aún válida) se quita el push de este dispositivo
+    await desuscribirPush(Api.quitarSuscripcionPush);
     idActual.current = null;
     setUsuario(null);
     await Api.cerrarSesion();
@@ -144,6 +151,9 @@ export function SesionProvider({ children }) {
   const valor = useMemo(() => ({
     usuario, cargando, evento, limpiarEvento: () => setEvento(null),
     esAdmin: usuario?.rol === 'Administrador',
+    esModerador: usuario?.rol === 'Moderador',
+    // Personal = Administrador o Moderador (ven lo pendiente, retirado u oculto)
+    esPersonal: usuario?.rol === 'Administrador' || usuario?.rol === 'Moderador',
     iniciar, registrar, cerrar, actualizarPerfil
   }), [usuario, cargando, evento, iniciar, registrar, cerrar, actualizarPerfil]);
 

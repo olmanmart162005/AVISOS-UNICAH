@@ -5,17 +5,18 @@
 import { Alert, Button } from '@mui/material';
 import NotificationsActiveIcon from '@mui/icons-material/NotificationsActive';
 import { useUi } from '../context/UiContext.jsx';
-import { notificarSistema, pedirPermiso, usePermisoNotificaciones } from '../lib/notificaciones.js';
+import { activarNotificaciones, usePermisoNotificaciones } from '../lib/notificaciones.js';
+import * as Api from '../lib/api.js';
+import { VAPID_PUBLIC_KEY } from '../config.js';
 
 export default function BotonNotificaciones({ compacto = false }) {
   const estado = usePermisoNotificaciones();
   const { notificar } = useUi();
 
   async function activar() {
-    const r = await pedirPermiso();
+    const r = await activarNotificaciones(VAPID_PUBLIC_KEY, Api);
     if (r === 'granted') {
       notificar('Notificaciones activadas', 'success');
-      notificarSistema(null, 'Avisos UNICAH', { cuerpo: '¡Listo! Así se verán tus avisos y recordatorios.' });
     } else if (r === 'denied') {
       notificar('Bloqueaste las notificaciones. Puedes activarlas en la configuración del navegador.', 'warning');
     }

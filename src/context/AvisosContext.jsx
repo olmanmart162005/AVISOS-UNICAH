@@ -10,23 +10,32 @@
        "empieza en menos de 1 hora")
    ===================================================================== */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import * as Api from '../lib/api.js';
 import { ahoraHN, diasDesdeHoy, estaFinalizado, fmtHora, minutosParaInicio } from '../lib/utilidades.js';
-import { notificarSistema } from '../lib/notificaciones.js';
+import { notificarSistema, pushActivo } from '../lib/notificaciones.js';
 import { useSesion } from './SesionContext.jsx';
 import { useUi } from './UiContext.jsx';
 
 const AvisosContext = createContext(null);
 
+/* Lo que ve un estudiante: publicada (no oculta) y aprobada por moderación */
+export const esVisible = (a) => a.activo !== false && (a.estado ?? 'aprobado') === 'aprobado';
+
 export function AvisosProvider({ children }) {
-  const { usuario, cerrar } = useSesion();
+  const { usuario, cerrar, esPersonal } = useSesion();
   const { notificar, conCarga } = useUi();
 
   const [datos, setDatos] = useState([]);          // tal como vienen de la base
   const [categorias, setCategorias] = useState([]);
   const [recordatoriosBD, setRecordatoriosBD] = useState([]);
   const [estadoCarga, setEstadoCarga] = useState('cargando'); // cargando | listo | error
-  const [avisoAbiertoId, setAvisoAbiertoId] = useState(null);
+  // El aviso abierto vive en el historial (#/registro/... con state.aviso):
+  // así el botón/gesto "atrás" del celular solo cierra el detalle
+  const location = useLocation();
+  const navigate = useNavigate();
+  const avisoAbiertoId = location.state?.aviso ?? null;
+  const abiertoAqui = useRef(false);   // true si nosotros agregamos esa entrada
   const [cupoLleno, setCupoLleno] = useState(() => new Set());
   const [ahora, setAhora] = useState(ahoraHN);     // reloj (hora de Honduras)
 
@@ -90,6 +99,8 @@ export function AvisosProvider({ children }) {
   /* Realtime: actividades nuevas o modificadas por un administrador */
   const refrescarRef = useRef(refrescar);
   refrescarRef.current = refrescar;
+  const datosRef = useRef(datos);
+  datosRef.current = datos;
   useEffect(() => {
     if (!usuario) return undefined;
     let espera;
@@ -97,23 +108,29 @@ export function AvisosProvider({ children }) {
       clearTimeout(espera);
       espera = setTimeout(() => refrescarRef.current({ silenciosa: true }), 400);
       const nuevo = cambio.new;
-      if (cambio.eventType === 'INSERT' && nuevo?.activo && nuevo.creado_por !== usuario.id) {
+      // "Nueva" = acaba de volverse visible (p. ej. un Moderador la aprobó)
+      const antes = datosRef.current.find((a) => a.id === nuevo?.id);
+      const recienVisible = nuevo?.id && esVisible(nuevo) && !(antes && esVisible(antes));
+      if (cambio.eventType !== 'DELETE' && recienVisible && nuevo.creado_por !== usuario.id && !esPersonal) {
         notificar(`Nueva actividad: ${nuevo.titulo}`, 'info');
-        notificarSistema(`nuevo-${nuevo.id}`, 'Nueva actividad UNICAH', {
+        // Con push activo la notificación ya llega desde el servidor
+        if (!pushActivo()) notificarSistema(`nuevo-${nuevo.id}`, 'Nueva actividad UNICAH', {
           cuerpo: `${nuevo.titulo}${nuevo.hora ? ` · ${fmtHora(nuevo.hora)}` : ''}`,
           ruta: '#/registro/avisos'
         });
       }
     });
-  }, [usuario, notificar]);
+  }, [usuario, notificar, esPersonal]);
 
   /* Avisos con el estado "finalizado" al minuto */
   const todos = useMemo(
     () => datos.map((a) => ({ ...a, finalizado: Boolean(a.finalizado) || estaFinalizado(a, ahora) })),
     [datos, ahora]
   );
-  // Los estudiantes solo ven las publicadas; el admin ve todas en su panel
-  const avisos = useMemo(() => todos.filter((a) => a.activo !== false), [todos]);
+  // Los estudiantes solo ven las publicadas y aprobadas; el personal ve todas en su panel
+  const avisos = useMemo(() => todos.filter(esVisible), [todos]);
+  // Pendientes de moderación (para el contador del Moderador)
+  const pendientes = useMemo(() => todos.filter((a) => a.estado === 'pendiente' && !a.finalizado).length, [todos]);
 
   const recordatorios = useMemo(() => {
     const fin = new Set(todos.filter((a) => a.finalizado).map((a) => a.id));
@@ -122,6 +139,7 @@ export function AvisosProvider({ children }) {
 
   /* Notificaciones del sistema para los recordatorios */
   useEffect(() => {
+    if (pushActivo()) return;          // el servidor las envía (aunque la app esté cerrada)
     recordatorios.forEach((r) => {
       const hora = r.hora ? ` ${fmtHora(r.hora)}` : '';
       notificarSistema(`rec-${r.aviso_id}-${r.fecha}-${r.cuando}`, `${r.cuando}${hora} – ${r.titulo}`, {
@@ -139,7 +157,9 @@ export function AvisosProvider({ children }) {
 
   /* Abrir el detalle: marca como leído (optimista) */
   const abrirAviso = useCallback((id) => {
-    setAvisoAbiertoId(id);
+    const yaAbierto = location.state?.aviso != null;
+    navigate(location.pathname, { state: { aviso: id }, replace: yaAbierto });
+    if (!yaAbierto) abiertoAqui.current = true;
     const aviso = datos.find((a) => a.id === id);
     if (aviso && !aviso.leido) {
       setDatos((lista) => lista.map((a) => (a.id === id ? { ...a, leido: true } : a)));
@@ -148,9 +168,20 @@ export function AvisosProvider({ children }) {
         manejarError(e);
       });
     }
-  }, [datos, manejarError]);
+  }, [datos, manejarError, location, navigate]);
 
-  const cerrarAviso = useCallback(() => setAvisoAbiertoId(null), []);
+  const cerrarAviso = useCallback(() => {
+    if (location.state?.aviso == null) return;
+    if (abiertoAqui.current) {
+      abiertoAqui.current = false;
+      navigate(-1);                                           // vuelve a la lista
+    } else {
+      navigate(location.pathname, { replace: true, state: null }); // p. ej. tras recargar
+    }
+  }, [location, navigate]);
+
+  // Si se cerró con "atrás", la próxima apertura vuelve a agregar su entrada
+  useEffect(() => { if (avisoAbiertoId == null) abiertoAqui.current = false; }, [avisoAbiertoId]);
 
   const inscribirse = useCallback(async (id) => {
     const aviso = datos.find((a) => a.id === id);
@@ -199,7 +230,7 @@ export function AvisosProvider({ children }) {
 
   const valor = {
     avisos, todos, categorias, recordatorios, estadoCarga, noLeidos, cupoLleno,
-    avisoAbierto, abrirAviso, cerrarAviso, manejarError,
+    avisoAbierto, abrirAviso, cerrarAviso, manejarError, pendientes,
     cargar, refrescar, inscribirse, cancelarInscripcion, alternarRecordatorio
   };
   return <AvisosContext.Provider value={valor}>{children}</AvisosContext.Provider>;

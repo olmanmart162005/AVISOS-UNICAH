@@ -207,3 +207,40 @@ export async function enviarCorreoAviso(tipo, avisoId) {
     console.warn('Notificación por correo:', e?.message || e);
   }
 }
+
+/* ===================== NOTIFICACIONES PUSH ===================== */
+
+export async function guardarSuscripcionPush({ endpoint, p256dh, auth }) {
+  await rpc('guardar_suscripcion_push', { p_endpoint: endpoint, p_p256dh: p256dh, p_auth: auth });
+}
+
+export async function quitarSuscripcionPush(endpoint) {
+  await rpc('quitar_suscripcion_push', { p_endpoint: endpoint });
+}
+
+/* Pide al servidor enviar una notificación push (no bloquea si falla) */
+export async function enviarPush(tipo, avisoId) {
+  try {
+    const { data, error } = await supabase.functions.invoke('notificar-push', { body: { tipo, avisoId } });
+    if (error) { console.warn('Notificación push:', error.message); return 0; }
+    return data?.enviados || 0;
+  } catch (e) {
+    console.warn('Notificación push:', e?.message || e);
+    return 0;
+  }
+}
+
+/* ===================== MODERADOR ===================== */
+
+/* accion: 'aprobar' | 'retirar' (retirar exige motivo). Devuelve el mensaje. */
+export const moderarAviso = (id, accion, nota) =>
+  rpc('moderar_aviso', { p_id: id, p_accion: accion, p_nota: nota?.trim() || null });
+
+/* ===================== USUARIOS Y ROLES (Administrador) ===================== */
+
+export async function listarUsuarios() {
+  return (await rpc('listar_usuarios')) || [];
+}
+
+/* rol: 'Estudiante' | 'Moderador' */
+export const cambiarRol = (usuarioId, rol) => rpc('cambiar_rol', { p_usuario: usuarioId, p_rol: rol });
