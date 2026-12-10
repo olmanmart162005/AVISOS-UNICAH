@@ -13,7 +13,7 @@ import SaveIcon from '@mui/icons-material/Save';
 import NotificationsActiveIcon from '@mui/icons-material/NotificationsActive';
 import { useSesion } from '../../context/SesionContext.jsx';
 import { useUi } from '../../context/UiContext.jsx';
-import { TIPOS_IMAGEN, validarImagen, validarNombre } from '../../lib/validaciones.js';
+import { TIPOS_IMAGEN, revisarImagen, validarNombre } from '../../lib/validaciones.js';
 import { iniciales } from '../../lib/utilidades.js';
 import { EncabezadoPagina } from '../../components/AvisoPartes.jsx';
 import BotonNotificaciones from '../../components/BotonNotificaciones.jsx';
@@ -47,18 +47,20 @@ export default function Perfil() {
   const fotoMostrada = vistaPrevia || (quitarFoto ? '' : usuario.foto_url) || undefined;
   const hayCambios = foto || quitarFoto || nombre.trim().replace(/\s+/g, ' ') !== usuario.nombre;
 
-  function elegirFoto(e) {
+  async function elegirFoto(e) {
     const archivo = e.target.files?.[0];
     e.target.value = '';
     if (!archivo) return;
-    const err = validarImagen(archivo);
+    const err = await revisarImagen(archivo);
     setErrorFoto(err);
-    if (!err) { setFoto(archivo); setQuitarFoto(false); }
+    if (err) setFoto(null);              // una foto inválida no se guarda
+    else { setFoto(archivo); setQuitarFoto(false); }
   }
 
   async function guardar() {
     setTocado(true);
-    if (errorNombre || errorFoto) return;
+    if (errorNombre) return;
+    if (errorFoto) { notificar(`Foto: ${errorFoto}. Elige otra o quítala.`, 'error'); return; }
     try {
       await conCarga(() => actualizarPerfil({ nombre, foto, quitarFoto }));
       setFoto(null);
@@ -96,8 +98,9 @@ export default function Perfil() {
               <Button variant="outlined" startIcon={<PhotoCameraIcon />} onClick={() => refFoto.current?.click()}>
                 Cambiar foto
               </Button>
-              {(foto || (usuario.foto_url && !quitarFoto)) && (
-                <IconButton aria-label="Quitar foto" onClick={() => { setFoto(null); setQuitarFoto(Boolean(usuario.foto_url)); }}>
+              {(foto || errorFoto || (usuario.foto_url && !quitarFoto)) && (
+                <IconButton aria-label="Quitar foto"
+                            onClick={() => { setFoto(null); setErrorFoto(''); setQuitarFoto(Boolean(usuario.foto_url)); }}>
                   <DeleteIcon />
                 </IconButton>
               )}

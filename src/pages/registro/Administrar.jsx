@@ -27,7 +27,7 @@ import { useAvisos } from '../../context/AvisosContext.jsx';
 import { useSesion } from '../../context/SesionContext.jsx';
 import { useUi } from '../../context/UiContext.jsx';
 import * as Api from '../../lib/api.js';
-import { TIPOS_IMAGEN, validarAviso, validarImagen } from '../../lib/validaciones.js';
+import { TIPOS_IMAGEN, revisarImagen, validarAviso } from '../../lib/validaciones.js';
 import { colorSeguro, fmtFecha, fmtHora, hoyIsoHN, normalizar } from '../../lib/utilidades.js';
 import { ChipCategoria, EncabezadoPagina, EstadoDatos, Vacio } from '../../components/AvisoPartes.jsx';
 import GestionUsuarios from '../../components/GestionUsuarios.jsx';
@@ -280,11 +280,11 @@ export function FormularioAviso({ aviso, onCerrar, moderador = false }) {
 
   const vistaImagen = useMemo(() => (imagen ? URL.createObjectURL(imagen) : f.imagen_url), [imagen, f.imagen_url]);
 
-  function elegirImagen(e) {
+  async function elegirImagen(e) {
     const a = e.target.files?.[0];
     e.target.value = '';
     if (!a) return;
-    const er = validarImagen(a, 8);
+    const er = await revisarImagen(a, 8);
     setErrorImagen(er);
     if (!er) setImagen(a);
   }
@@ -292,14 +292,17 @@ export function FormularioAviso({ aviso, onCerrar, moderador = false }) {
   async function guardar() {
     setEnviado(true);
     setErrorServidor('');
-    if (Object.keys(errores).length || errorImagen) return;
+    if (Object.keys(errores).length) return;
+    if (errorImagen) { setErrorServidor(`Imagen: ${errorImagen}. Elige otra o quítala.`); return; }
     try {
       let idGuardado;
       await conCarga(async () => {
         const imagen_url = imagen ? await Api.subirImagenAviso(imagen) : f.imagen_url;
         idGuardado = await Api.guardarAviso(aviso?.id, { ...f, imagen_url });
       });
-      // Los estudiantes reciben la notificación cuando un moderador la aprueba
+      // Los moderadores reciben una notificación push (aunque tengan la app cerrada);
+      // los estudiantes la reciben cuando un moderador la aprueba
+      if (!moderador && idGuardado) Api.enviarPush('pendiente_moderacion', idGuardado);
       notificar(
         moderador ? 'Corrección guardada'
           : esNuevo ? 'Actividad enviada a moderación. Se publicará cuando un moderador la apruebe.'
@@ -406,8 +409,8 @@ export function FormularioAviso({ aviso, onCerrar, moderador = false }) {
                   <Button variant="outlined" startIcon={<ImageIcon />} onClick={() => refImagen.current?.click()}>
                     {vistaImagen ? 'Cambiar imagen' : 'Agregar imagen'}
                   </Button>
-                  {vistaImagen && (
-                    <Button color="error" onClick={() => { setImagen(null); setF((x) => ({ ...x, imagen_url: '' })); }}>Quitar</Button>
+                  {(vistaImagen || errorImagen) && (
+                    <Button color="error" onClick={() => { setImagen(null); setErrorImagen(''); setF((x) => ({ ...x, imagen_url: '' })); }}>Quitar</Button>
                   )}
                 </Stack>
                 <Typography variant="caption" color={errorImagen ? 'error' : 'text.secondary'}>

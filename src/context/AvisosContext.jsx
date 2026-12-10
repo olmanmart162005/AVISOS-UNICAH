@@ -126,7 +126,13 @@ export function AvisosProvider({ children }) {
 
   /* Avisos con el estado "finalizado" al minuto */
   const todos = useMemo(
-    () => datos.map((a) => ({ ...a, finalizado: Boolean(a.finalizado) || estaFinalizado(a, ahora) })),
+    () => datos.map((a) => {
+      const finalizado = Boolean(a.finalizado) || estaFinalizado(a, ahora);
+      // Una actividad en revisión que ya terminó queda retirada (la base la cambia sola)
+      return a.estado === 'pendiente' && finalizado
+        ? { ...a, finalizado, estado: 'retirado', nota_moderacion: 'Retirada automáticamente: la actividad terminó sin ser aprobada.' }
+        : { ...a, finalizado };
+    }),
     [datos, ahora]
   );
   // Los estudiantes solo ven las publicadas y aprobadas; el personal ve todas en su panel

@@ -36,8 +36,9 @@ _version-html-anterior/     Primera versión en HTML/JS puro (solo referencia)
    (crea tablas, validaciones, seguridad RLS, buckets de fotos, Realtime, roles, campus y datos de prueba).
    Si la base ya existía, basta con correr en orden los archivos de `supabase/migrations/`:
    `…_notificaciones_correo.sql`, `…_notificaciones_push.sql`, `…_moderador.sql`, `…_campus.sql`,
-   `…_campus_estudiante.sql`, `…_personal_por_campus.sql`, `…_campus_confirmado.sql`
-   y `…_moderador_con_campus.sql`
+   `…_campus_estudiante.sql`, `…_personal_por_campus.sql`, `…_campus_confirmado.sql`,
+   `…_moderador_con_campus.sql`, `…_nombre_con_letras.sql`,
+   `…_corregir_campus_al_confirmar.sql` y `…_retiro_automatico.sql`
    (todos se pueden volver a ejecutar sin problema).
 2. En Supabase → **Authentication → URL Configuration**:
    - *Site URL*: la dirección de la app (ej. `http://localhost:5173` o la de Netlify).
@@ -112,7 +113,7 @@ metadatos como la ubicación GPS).
 |-----|----------|
 | **Estudiante** | Ve las actividades aprobadas, se inscribe y activa recordatorios. |
 | **Administrador** | Crea, edita, oculta/muestra y elimina actividades, sube su imagen, ve los inscritos y asigna moderadores (*Administrar → Usuarios y roles*). |
-| **Moderador** | Revisa las publicaciones: las **aprueba**, las **corrige** o las **retira** (con motivo). Menú **Moderación**, con contador de pendientes. |
+| **Moderador** | Revisa las publicaciones: las **aprueba**, las **corrige** o las **retira** (con motivo). Menú **Moderación**, con contador de pendientes. Recibe una **notificación push** (aunque tenga la app cerrada) cada vez que el Administrador crea o edita una actividad de su campus. Las actividades en revisión cuya hora ya pasó se **retiran solas**. |
 
 Flujo de una publicación:
 1. El Administrador crea o edita una actividad → queda **En revisión** (los estudiantes no la ven).
@@ -135,6 +136,8 @@ generales (por ejemplo, el pago de matrícula).
 entonces **solo ve las actividades de su campus** y los avisos para todos los campus. La base de datos
 aplica el filtro (`listar_avisos`, inscripción, recordatorios y Realtime), no solo la pantalla.
 - Al entrar, la app le pide **confirmar** el campus registrado en la base (o elegirlo si no tiene).
+  Si el registrado no es el suyo, en ese momento puede elegir otro (**No es mi campus**); sus
+  inscripciones de actividades de otro campus se cancelan.
   Después de confirmarlo **ya no lo puede cambiar** (ni desde la app ni llamando a la base), así sus
   inscripciones nunca quedan en otro campus. Si quedó mal, se corrige en el SQL Editor (ver
   `…_campus_confirmado.sql`).

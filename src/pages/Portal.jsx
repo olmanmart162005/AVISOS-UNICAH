@@ -49,9 +49,16 @@ export default function Portal() {
 
       <main className="maincontapp">
         <div className="maincontapp-barsup">
+          {/* Celular: igual al portal móvil ("Bienvenido"); tablet/computadora: "Menú principal" */}
           <div>
-            <h1>Menú principal</h1>
-            <p>Seleccione la aplicación a la que desea ingresar.</p>
+            <h1>
+              <span className="solo-movil">Bienvenido</span>
+              <span className="solo-escritorio">Menú principal</span>
+            </h1>
+            <p>
+              <span className="solo-movil">Seleccione el sistema al que desea acceder.</span>
+              <span className="solo-escritorio">Seleccione la aplicación a la que desea ingresar.</span>
+            </p>
           </div>
           <div className="maincontapp-barsup-perfil">
             <span className="maincontapp-barsup-perfil-img">

@@ -2574,5 +2574,238 @@ grant execute on function public.cambiar_rol(uuid, text) to authenticated;
 
 
 -- =====================================================================
+-- 26. NOMBRE CON LETRAS  (= supabase/migrations/20261210000800_nombre_con_letras.sql)
+-- =====================================================================
+-- =====================================================================
+-- NOMBRE CON AL MENOS 2 PALABRAS CON LETRAS
+--   Antes se aceptaba un nombre hecho solo de signos (". -"). Ahora el
+--   nombre debe tener al menos 2 palabras con letras (nombre y apellido),
+--   igual que valida el formulario (validarNombre en validaciones.js).
+-- =====================================================================
+
+-- 1. Corregir nombres existentes que no cumplen (para poder crear la regla)
+update public.perfiles
+   set nombre = case
+     when nombre ~ '[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]' and char_length(btrim(nombre)) <= 73 then btrim(nombre) || ' UNICAH'
+     else 'Usuario UNICAH' end
+ where not (nombre ~ '[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]\S*\s+(\S*\s+)*\S*[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]');
+
+-- 2. Regla: formato de siempre + al menos 2 palabras con letras
+alter table public.perfiles drop constraint if exists perfiles_nombre_formato;
+alter table public.perfiles add  constraint perfiles_nombre_formato
+  check (char_length(btrim(nombre)) between 3 and 80
+         and nombre ~ '^[A-Za-zÁÉÍÓÚÜÑáéíóúüñ''. -]+$'
+         and nombre ~ '[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]\S*\s+(\S*\s+)*\S*[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]');
+
+-- 3. Usuarios creados desde el panel de Supabase (sin nombre): el nombre
+--    que se arma con el correo se completa para que tenga 2 palabras
+create or replace function public._crear_perfil()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_cuenta text := nullif(btrim(new.raw_user_meta_data ->> 'cuenta'), '');
+  v_nombre text := nullif(regexp_replace(btrim(coalesce(new.raw_user_meta_data ->> 'nombre', '')), '\s+', ' ', 'g'), '');
+  v_campus bigint;
+begin
+  if v_cuenta is not null and exists (select 1 from public.perfiles p where p.cuenta = v_cuenta) then
+    raise exception 'El número de cuenta ya está registrado';
+  end if;
+
+  if v_nombre is null then
+    v_nombre := btrim(regexp_replace(split_part(new.email, '@', 1), '[^A-Za-z]+', ' ', 'g'));
+    if char_length(v_nombre) < 3 then v_nombre := 'Usuario'; end if;
+    v_nombre := left(v_nombre, 70);
+    if v_nombre !~ '[A-Za-z]\S*\s+\S*[A-Za-z]' then v_nombre := v_nombre || ' UNICAH'; end if;
+  end if;
+
+  -- Campus: solo si es un número de un campus existente (si no, queda vacío)
+  if coalesce(new.raw_user_meta_data ->> 'campus_id', '') ~ '^[0-9]{1,9}$' then
+    select k.id into v_campus from public.campus k
+     where k.id = (new.raw_user_meta_data ->> 'campus_id')::bigint and k.activo;
+  end if;
+
+  insert into public.perfiles (id, cuenta, nombre, correo, rol, campus_id)
+  values (new.id, v_cuenta, v_nombre, new.email, 'Estudiante', v_campus);
+  return new;
+end;
+$$;
+
+
+-- =====================================================================
+-- 27. CORREGIR EL CAMPUS AL CONFIRMARLO  (= supabase/migrations/20261210000900_corregir_campus_al_confirmar.sql)
+-- =====================================================================
+-- =====================================================================
+-- CORREGIR EL CAMPUS AL CONFIRMARLO (una sola vez)
+--   · Mientras el estudiante NO ha confirmado su campus, puede elegir
+--     otro (si el que tiene registrado no es el suyo). Al hacerlo queda
+--     confirmado y ya no se puede volver a cambiar.
+--   · Sus inscripciones y recordatorios de actividades FUTURAS de otro
+--     campus se cancelan (para que no ocupen cupo escondidas).
+-- =====================================================================
+create or replace function public.cambiar_mi_campus(p_campus_id bigint)
+returns void
+language plpgsql security definer set search_path = public
+as $$
+declare v uuid := public._usuario_actual();
+begin
+  if public.es_personal() then
+    raise exception 'El campus del personal lo asigna la administración general';
+  end if;
+  if exists (select 1 from public.perfiles p where p.id = v and p.campus_id is not null and p.campus_confirmado) then
+    raise exception 'Tu campus ya está confirmado y no se puede cambiar. Si es incorrecto, comunícate con la administración.';
+  end if;
+  if p_campus_id is null or not exists (select 1 from public.campus k where k.id = p_campus_id and k.activo) then
+    raise exception 'Campus no válido';
+  end if;
+
+  -- Cancela lo que quedaría en otro campus (solo actividades que no han terminado)
+  delete from public.inscripciones i
+   using public.avisos a
+   where i.aviso_id = a.id and i.usuario_id = v
+     and a.campus_id is not null and a.campus_id <> p_campus_id
+     and not public.esta_finalizado(a.fecha, a.hora_fin);
+  delete from public.recordatorios r
+   using public.avisos a
+   where r.aviso_id = a.id and r.usuario_id = v
+     and a.campus_id is not null and a.campus_id <> p_campus_id;
+
+  update public.perfiles set campus_id = p_campus_id, campus_confirmado = true where id = v;
+end;
+$$;
+
+revoke execute on function public.cambiar_mi_campus(bigint) from public, anon;
+grant execute on function public.cambiar_mi_campus(bigint) to authenticated;
+
+
+-- =====================================================================
+-- 28. RETIRO AUTOMÁTICO DE PENDIENTES VENCIDAS  (= supabase/migrations/20261210001000_retiro_automatico.sql)
+-- =====================================================================
+-- =====================================================================
+-- RETIRO AUTOMÁTICO DE PENDIENTES VENCIDAS
+--   Una actividad "pendiente" (en revisión) cuya fecha y hora de fin ya
+--   pasaron se RETIRA sola: ya no tiene sentido aprobarla.
+--   · listar_avisos la muestra como retirada al instante.
+--   · pg_cron la cambia en la tabla cada 5 minutos.
+--   · moderar_aviso ya no permite aprobar actividades terminadas.
+-- =====================================================================
+
+-- 1. Retira las pendientes vencidas (devuelve cuántas retiró)
+create or replace function public.retirar_pendientes_vencidos()
+returns integer
+language plpgsql security definer set search_path = public
+as $$
+declare n integer;
+begin
+  update public.avisos
+     set estado = 'retirado',
+         nota_moderacion = 'Retirada automáticamente: la actividad terminó sin ser aprobada.',
+         moderado_en = now(), actualizado_en = now()
+   where estado = 'pendiente' and public.esta_finalizado(fecha, hora_fin);
+  get diagnostics n = row_count;
+  return n;
+end;
+$$;
+revoke execute on function public.retirar_pendientes_vencidos() from public, anon, authenticated;
+grant execute on function public.retirar_pendientes_vencidos() to service_role;
+
+select public.retirar_pendientes_vencidos();
+
+-- 2. Programación cada 5 minutos (si pg_cron está habilitado)
+do $$
+begin
+  if exists (select 1 from pg_extension where extname = 'pg_cron') then
+    perform cron.schedule('retirar-pendientes-vencidos', '*/5 * * * *',
+                          'select public.retirar_pendientes_vencidos()');
+  else
+    raise notice 'pg_cron no está habilitado: habilítalo en Database → Extensions y vuelve a ejecutar este archivo';
+  end if;
+end $$;
+
+-- 3. Lista de avisos: una pendiente que ya terminó se muestra como retirada
+create or replace function public.listar_avisos()
+returns table (
+  id bigint, titulo text, descripcion text, categoria_id bigint, categoria text, color text,
+  fecha date, hora time, hora_fin time, lugar text, organizador text, imagen_url text,
+  cupo integer, permite_inscripcion boolean, activo boolean, finalizado boolean,
+  inscritos integer, inscrito boolean, leido boolean, recordatorio boolean,
+  estado text, nota_moderacion text, moderado_en timestamptz,
+  campus_id bigint, campus text, campus_ciudad text, campus_direccion text, campus_telefono text,
+  gestionable boolean
+)
+language sql stable security definer set search_path = public
+as $$
+  select
+    a.id, a.titulo, a.descripcion, a.categoria_id,
+    coalesce(c.nombre, 'General'), coalesce(c.color, '#0047BB'),
+    a.fecha, a.hora, a.hora_fin, a.lugar, a.organizador, a.imagen_url,
+    a.cupo, a.permite_inscripcion, a.activo,
+    public.esta_finalizado(a.fecha, a.hora_fin),
+    (select count(*)::int from public.inscripciones i where i.aviso_id = a.id),
+    exists (select 1 from public.inscripciones i where i.aviso_id = a.id and i.usuario_id = auth.uid()),
+    exists (select 1 from public.avisos_leidos l where l.aviso_id = a.id and l.usuario_id = auth.uid()),
+    exists (select 1 from public.recordatorios r where r.aviso_id = a.id and r.usuario_id = auth.uid()),
+    case when a.estado = 'pendiente' and public.esta_finalizado(a.fecha, a.hora_fin)
+         then 'retirado' else a.estado end,
+    case when a.estado = 'pendiente' and public.esta_finalizado(a.fecha, a.hora_fin)
+         then 'Retirada automáticamente: la actividad terminó sin ser aprobada.' else a.nota_moderacion end,
+    a.moderado_en,
+    a.campus_id, k.nombre, k.ciudad, k.direccion, k.telefono,
+    public._gestiona_campus(a.campus_id)
+  from public.avisos a
+  left join public.categorias c on c.id = a.categoria_id
+  left join public.campus k on k.id = a.campus_id
+  where auth.uid() is not null
+    and public._ve_campus(a.campus_id)
+    and ((a.activo = true and a.estado = 'aprobado') or public.es_personal())
+  order by a.fecha, a.hora nulls last, a.id;
+$$;
+
+-- 4. No se puede aprobar una actividad que ya terminó
+create or replace function public.moderar_aviso(p_id bigint, p_accion text, p_nota text default null)
+returns text
+language plpgsql security definer set search_path = public
+as $$
+declare
+  v_mod    uuid := public._exigir_moderador();
+  v_nota   text := nullif(btrim(coalesce(p_nota, '')), '');
+  v_aviso  public.avisos%rowtype;
+begin
+  if p_accion not in ('aprobar', 'retirar') then
+    raise exception 'Acción de moderación no válida';
+  end if;
+  if p_accion = 'retirar' and (v_nota is null or char_length(v_nota) < 5) then
+    raise exception 'Escribe el motivo del retiro (mínimo 5 caracteres)';
+  end if;
+  if char_length(coalesce(v_nota, '')) > 500 then
+    raise exception 'La nota admite máximo 500 caracteres';
+  end if;
+
+  select * into v_aviso from public.avisos a where a.id = p_id for update;
+  if not found then raise exception 'Aviso no encontrado'; end if;
+  if not public._gestiona_campus(v_aviso.campus_id) then
+    raise exception 'Esta actividad es de otro campus: la modera el moderador de ese campus';
+  end if;
+  if p_accion = 'aprobar' and public.esta_finalizado(v_aviso.fecha, v_aviso.hora_fin) then
+    raise exception 'La actividad ya terminó: no se puede aprobar';
+  end if;
+
+  update public.avisos set
+    estado = case p_accion when 'aprobar' then 'aprobado' else 'retirado' end,
+    nota_moderacion = v_nota,
+    moderado_por = v_mod, moderado_en = now(), actualizado_en = now()
+  where id = p_id;
+
+  return case p_accion when 'aprobar' then 'Actividad aprobada y publicada' else 'Actividad retirada' end;
+end;
+$$;
+
+revoke execute on function public.listar_avisos(), public.moderar_aviso(bigint, text, text) from public, anon;
+grant execute on function public.listar_avisos(), public.moderar_aviso(bigint, text, text) to authenticated;
+
+
+-- =====================================================================
 -- FIN DEL SCRIPT
 -- =====================================================================

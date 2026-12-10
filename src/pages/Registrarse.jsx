@@ -24,7 +24,7 @@ import { useSesion } from '../context/SesionContext.jsx';
 import { useUi } from '../context/UiContext.jsx';
 import * as Api from '../lib/api.js';
 import {
-  reglasPassword, TIPOS_IMAGEN, validarConfirmacion, validarCorreo, validarCuenta, validarImagen,
+  reglasPassword, TIPOS_IMAGEN, validarConfirmacion, validarCorreo, validarCuenta, revisarImagen,
   validarNombre, validarPassword
 } from '../lib/validaciones.js';
 import { iniciales } from '../lib/utilidades.js';
@@ -71,13 +71,18 @@ export default function Registrarse() {
   const tocar = (campo) => () => setTocados((t) => ({ ...t, [campo]: true }));
   const error = (campo) => (tocados[campo] ? errores[campo] : '');
 
-  function elegirFoto(e) {
+  async function elegirFoto(e) {
     const archivo = e.target.files?.[0];
     e.target.value = '';
     if (!archivo) return;
-    const err = validarImagen(archivo);
+    const err = await revisarImagen(archivo);
     setErrorFoto(err);
-    if (!err) setFoto(archivo);
+    setFoto(err ? null : archivo);       // una foto inválida no se guarda
+  }
+
+  function quitarFoto() {
+    setFoto(null);
+    setErrorFoto('');
   }
 
   async function enviar(e) {
@@ -85,7 +90,9 @@ export default function Registrarse() {
     setMensaje('');
     setTocados({ nombre: true, cuenta: true, campus_id: true, correo: true, password: true, confirmar: true });
     if (Object.values(errores).some(Boolean) || errorFoto) {
-      setMensaje('Revisa los campos marcados en rojo.');
+      setMensaje(errorFoto && !Object.values(errores).some(Boolean)
+        ? `Foto: ${errorFoto}. Elige otra o quítala.`
+        : 'Revisa los campos marcados en rojo.');
       return;
     }
 
@@ -162,8 +169,8 @@ export default function Registrarse() {
                     <Button variant="outlined" size="small" startIcon={<PhotoCameraIcon />} onClick={() => refFoto.current?.click()}>
                       {foto ? 'Cambiar foto' : 'Agregar foto'}
                     </Button>
-                    {foto && (
-                      <IconButton size="small" aria-label="Quitar foto" onClick={() => setFoto(null)}><DeleteIcon /></IconButton>
+                    {(foto || errorFoto) && (
+                      <IconButton size="small" aria-label="Quitar foto" onClick={quitarFoto}><DeleteIcon /></IconButton>
                     )}
                   </Stack>
                   <Typography variant="caption" color={errorFoto ? 'error' : 'text.secondary'}>

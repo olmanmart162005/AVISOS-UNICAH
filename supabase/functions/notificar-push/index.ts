@@ -5,6 +5,8 @@
          - "Hoy 21:43 – Actividad" / "Mañana …" (una vez, entre 6:00 y 21:59)
          - "Empieza en N min: Actividad" (en la hora previa al inicio)
      · nuevo_aviso   → un moderador aprobó una actividad
+     · pendiente_moderacion → el administrador creó o editó una actividad:
+         avisa a los moderadores de ese campus y a los generales
      · prueba        → el usuario acaba de activar las notificaciones
    Secretos: VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT (mailto:…),
              CRON_SECRET (el mismo de notificar-correo).
@@ -206,6 +208,40 @@ Deno.serve(async (req) => {
         titulo: 'Nueva actividad UNICAH',
         cuerpo: `${aviso.titulo}${aviso.hora ? ` · ${fmtHora(aviso.hora)}` : ''}`,
         tag: `nuevo-${aviso.id}`,
+      });
+      return json({ ok: true, enviados });
+    }
+
+    // CASO 4: actividad en revisión → avisar a los moderadores que la pueden aprobar
+    if (tipo === 'pendiente_moderacion') {
+      const { data: caller } = await admin.from('perfiles').select('rol').eq('id', uid).single();
+      if (caller?.rol !== 'Administrador') return json({ error: 'Solo administradores' }, 403);
+
+      const avisoId = Number(body?.avisoId);
+      const { data: aviso } = await admin.from('avisos')
+        .select('id, titulo, fecha, hora, estado, campus_id, actualizado_en, campus(nombre)')
+        .eq('id', avisoId).single();
+      if (!aviso || aviso.estado !== 'pendiente') return json({ error: 'La actividad no está en revisión' }, 404);
+      // Una vez por cada versión enviada a revisión (cada edición del admin)
+      if (!(await marcar(admin, aviso.id, null, `pendiente-${aviso.actualizado_en}`))) {
+        return json({ ok: true, omitido: 'Ya notificado' });
+      }
+
+      // Moderadores generales (sin campus) + los del campus de la actividad
+      const { data: mods } = await admin.from('perfiles').select('id').eq('rol', 'Moderador')
+        .or(aviso.campus_id ? `campus_id.is.null,campus_id.eq.${Number(aviso.campus_id)}` : 'campus_id.is.null');
+      const ids = (mods || []).map((m) => m.id);
+      if (!ids.length) return json({ ok: true, enviados: 0 });
+
+      const { data: subs } = await admin.from('push_suscripciones')
+        .select('id, usuario_id, endpoint, p256dh, auth').in('usuario_id', ids);
+      // deno-lint-ignore no-explicit-any
+      const campus = (aviso as any).campus?.nombre;
+      const enviados = await enviar(admin, subs || [], {
+        titulo: 'Actividad por revisar',
+        cuerpo: `${aviso.titulo}${campus ? ` · ${campus}` : ' · Todos los campus'}`,
+        ruta: '#/registro/moderar',
+        tag: `pendiente-${aviso.id}`,
       });
       return json({ ok: true, enviados });
     }

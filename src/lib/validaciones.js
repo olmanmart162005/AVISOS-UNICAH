@@ -9,6 +9,7 @@
 const RE_CORREO = /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i;
 const RE_NOMBRE = /^[A-Za-zÁÉÍÓÚÜÑáéíóúüñ'. -]+$/;
 const RE_CUENTA = /^[0-9]{8,13}$/;
+const RE_LETRA = /[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]/;
 
 export const TIPOS_IMAGEN = ['image/jpeg', 'image/png', 'image/webp'];
 export const MAX_FOTO_MB = 5;          // antes de comprimir (luego queda en ~50 KB)
@@ -19,7 +20,8 @@ export function validarNombre(v) {
   if (t.length < 3) return 'Mínimo 3 caracteres';
   if (t.length > 80) return 'Máximo 80 caracteres';
   if (!RE_NOMBRE.test(t)) return 'Solo letras, espacios, puntos y guiones';
-  if (t.split(' ').length < 2) return 'Escribe nombre y apellido';
+  // Al menos 2 palabras con letras (". -" o "Ana -" no son nombres)
+  if (t.split(' ').filter((p) => RE_LETRA.test(p)).length < 2) return 'Escribe nombre y apellido';
   return '';
 }
 
@@ -68,6 +70,25 @@ export function validarImagen(archivo, maxMb = MAX_FOTO_MB) {
   if (!TIPOS_IMAGEN.includes(archivo.type)) return 'Formato no permitido: usa JPG, PNG o WEBP';
   if (archivo.size > maxMb * 1024 * 1024) return `La imagen pesa más de ${maxMb} MB`;
   return '';
+}
+
+/* Igual que validarImagen, pero además comprueba que el archivo REALMENTE
+   se puede abrir como imagen (un archivo renombrado a .png no pasa). */
+export async function revisarImagen(archivo, maxMb = MAX_FOTO_MB) {
+  const err = validarImagen(archivo, maxMb);
+  if (err || !archivo) return err;
+  const url = URL.createObjectURL(archivo);
+  try {
+    const ok = await new Promise((resolver) => {
+      const img = new Image();
+      img.onload = () => resolver(img.naturalWidth > 0 && img.naturalHeight > 0);
+      img.onerror = () => resolver(false);
+      img.src = url;
+    });
+    return ok ? '' : 'El archivo no es una imagen válida';
+  } finally {
+    URL.revokeObjectURL(url);
+  }
 }
 
 /* ---------- Formulario de actividades (administrador) ---------- */
